@@ -89,11 +89,38 @@ async function test(){
       check(await page.evaluate(async()=>(await fetch('/talk/start',{method:'POST'})).status)===403);
       const join=page.locator('#joinTalk'),ptt=page.locator('#speak');
       const incoming=()=>page.waitForResponse(r=>r.url().endsWith('/talk/pcm')&&r.status()===200&&Number(r.headers()['content-length'])>0,{timeout:12000});
+      // Read the new code before opening the audio channel. Synchronous adb calls
+      // would otherwise block the local proxy long enough for the phone to hang up.
+      step='Pair an independent second browser';
+      await page.locator('#pause').click();
+      const other=await browser.newPage();
+      await other.goto(url);
+      const otherCode=panel().match(/text="(\d{4}) (\d{4})"/);
+      check(otherCode);
+      await other.locator('#pin').fill(otherCode[1]+otherCode[2]);
+      await other.locator('#connect').click();
+      await other.waitForSelector('#joinTalk:visible');
+      await other.locator('#pause').click();
+      await page.bringToFront();
+      await page.locator('#pause').click();
+      await page.waitForFunction(()=>document.querySelector('#state').textContent==='实时画面');
       step='Receive mobile PCM after joining';
-      const audio=incoming();
+      const started=page.waitForResponse(r=>r.url().endsWith('/talk/start'),{timeout:15000});
       await join.click();
-      await audio;
+      check((await started).status()===204);
+      step='Receive a nonempty phone audio block';
+      await incoming();
       check(await ptt.isVisible() && await request('/talk/start')===409);
+      step='Second viewer cannot start or read another call';
+      const results=await other.evaluate(async()=>{
+        const status=async path=>(await fetch('/talk/'+path,{method:'POST',headers:{'X-LumaCam':'1'}})).status;
+        return [await status('start'), await status('pcm'), await status('end')];
+      });
+      check(results.join(',')==='409,409,204');
+      step='Second viewer cannot hang up another call';
+      await incoming();
+      await other.evaluate(()=>fetch('/bye',{method:'POST',headers:{'X-LumaCam':'1'}}).then(r=>r.status));
+      await other.close();
       step='Refuse malformed audio blocks';
       check(await page.evaluate(async()=>(await fetch('/talk/pcm',{method:'POST',body:'bad',headers:{'X-LumaCam':'1'}})).status)===400);
       step='Push to talk with synthetic audio';

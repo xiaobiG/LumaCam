@@ -502,7 +502,7 @@ final class CameraSession {
       FileOutputOptions options = builder.build();
       int id = generation, keep = loopKeep;
       PendingRecording request = video.getOutput().prepareRecording(app, options);
-      if ((app.server == null || app.server.voice == null)
+      if ((app.server == null || app.server.voice() == null)
           && app.prefs.getBoolean("audio", false)
           && app.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
               == PackageManager.PERMISSION_GRANTED) request = request.withAudioEnabled();

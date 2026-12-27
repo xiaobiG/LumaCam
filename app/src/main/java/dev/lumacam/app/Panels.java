@@ -19,7 +19,7 @@ final class Panels {
     content.setGravity(Gravity.CENTER_HORIZONTAL);
     Dialog d = a.sheet("局域网分享", content);
     d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    if (server.voice != null) {
+    if (server.voice() != null) {
       a.put(
           content,
           a.button(
@@ -28,9 +28,7 @@ final class Panels {
               SOFT,
               MINT,
               () -> {
-                Intercom voice = server.voice;
-                server.voice = null;
-                if (voice != null) voice.close();
+                server.disableVoice();
                 d.dismiss();
                 a.update();
                 a.toast("已关闭对讲");
@@ -116,7 +114,7 @@ final class Panels {
                     "已配对 %d 台  ·  %d 路观看  ·  离开取景页即停止",
                     server.pairing.count(),
                     server.viewers.get());
-            Intercom active = server.voice;
+            Intercom active = server.voice();
             info.setText(
                 active == null
                     ? count

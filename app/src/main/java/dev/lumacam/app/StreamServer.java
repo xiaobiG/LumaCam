@@ -21,7 +21,23 @@ final class StreamServer implements Closeable {
           + " form-action 'self'; frame-ancestors 'none'; img-src 'self' blob:\r\n"
           + "Connection: close\r\n";
   final Pairing pairing;
-  volatile Intercom voice;
+  private volatile Intercom voice;
+
+  Intercom voice() {
+    return voice;
+  }
+
+  synchronized void enableVoice(Intercom call) {
+    if (running && voice == null) voice = call;
+    else call.close();
+  }
+
+  synchronized void disableVoice() {
+    Intercom call = voice;
+    voice = null;
+    if (call != null) call.close();
+  }
+
   final String url, fingerprint;
   final InetAddress address;
   final AtomicInteger viewers = new AtomicInteger();
@@ -359,10 +375,7 @@ final class StreamServer implements Closeable {
       if (running) {
         running = false;
         pairing.close();
-        if (voice != null) {
-          voice.close();
-          voice = null;
-        }
+        disableVoice();
         synchronized (changed) {
           last = null;
           changed.notifyAll();

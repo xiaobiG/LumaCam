@@ -532,7 +532,7 @@ public final class MainActivity extends Ui {
     state.setTextColor(cam.recording() ? RED : MINT);
     clock.setText(LocalTime.now().format(time));
     boolean audio =
-        (s == null || s.voice == null)
+        (s == null || s.voice() == null)
             && prefs.getBoolean("audio", false)
             && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
@@ -561,7 +561,8 @@ public final class MainActivity extends Ui {
     }
     String title =
         s != null ? "管理分享  ·  " + s.viewers.get() + " 路观看" : opening ? "正在创建加密连接…" : "开启局域网分享";
-    if (s != null && s.voice != null) title = s.voice.busy() ? "对讲中  ·  管理分享" : "管理分享  ·  允许对讲";
+    Intercom call = s == null ? null : s.voice();
+    if (call != null) title = call.busy() ? "对讲中  ·  管理分享" : "管理分享  ·  允许对讲";
     else if (s == null && allowVoice && !opening) title = "开启局域网分享及对讲";
     shareLabel.setText(title);
     shareButton.setContentDescription(title);
@@ -810,7 +811,7 @@ public final class MainActivity extends Ui {
                       && !(cam.recording() && prefs.getBoolean("audio", false))
                       && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                           == PackageManager.PERMISSION_GRANTED)
-                    s.voice = new Intercom(getApplicationContext(), s.pairing);
+                    s.enableVoice(new Intercom(getApplicationContext(), s.pairing));
                   allowVoice = false;
                   server = s;
                   opening = false;
