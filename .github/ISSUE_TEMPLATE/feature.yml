@@ -1,0 +1,16 @@
+name: 功能建议
+description: 描述希望改善的使用场景
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 在什么场景下遇到什么问题
+      description: 请使用虚构示例，避免提供真实监控地址和影像。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的行为及验收方式
+    validations:
+      required: true

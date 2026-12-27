@@ -1,0 +1,60 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'dev.lumacam.app'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.lumacam.app'
+        minSdk 26
+        targetSdk 36
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        versionCode 3
+        versionName '1.2.0'
+    }
+    buildTypes {
+        release {
+            applicationIdSuffix '.release'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    def camera = '1.5.3'
+    implementation "androidx.camera:camera-camera2:$camera"
+    implementation "androidx.camera:camera-lifecycle:$camera"
+    implementation "androidx.camera:camera-video:$camera"
+    implementation "androidx.camera:camera-view:$camera"
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.media3:media3-exoplayer-rtsp:1.8.0'
+    implementation 'androidx.media3:media3-ui:1.8.0'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'com.github.pedroSG94.RootEncoder:rtmp:2.6.6'
+    implementation 'com.github.pedroSG94.RootEncoder:srt:2.6.6'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'com.google.truth:truth:1.4.4'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.google.truth:truth:1.4.4'
+}
+
+// Include source and license information in every APK without copying the rest of the checkout.
+abstract class CollectLegalFiles extends Sync {
+    @OutputDirectory
+    abstract DirectoryProperty getOutputFolder()
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def legal = tasks.register("collect${variant.name.capitalize()}Licenses", CollectLegalFiles) {
+            from(rootProject.projectDir) {
+                include 'LICENSE', 'THIRD_PARTY.md', 'licenses/*.txt'
+            }
+            into outputFolder
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(legal) { it.outputFolder }
+    }
+}

@@ -1,0 +1,158 @@
+// Isolated emulator only. The sharing sheet must be open.
+// The PIN stays in memory and is never included in screenshots, console output or traces.
+const {chromium}=require('playwright');
+const {execFileSync}=require('node:child_process');
+const {createHash,X509Certificate}=require('node:crypto');
+const fs=require('node:fs'),http=require('node:http'),net=require('node:net'),tls=require('node:tls');
+const dir=process.argv[2], serial=process.env.LUMA_EMULATOR, relay=Number(process.env.LUMA_RELAY);
+if(!/^emulator-\d+$/.test(serial)||!relay||!dir) throw Error("Supply emulator, loopback relay and output directory");
+function adb(...args){return execFileSync('adb',['-s',serial,...args],{timeout:45000,encoding:'utf8',stdio:['ignore','pipe','ignore']});}
+let step='Get the emulator sharing panel';
+const check=(ok)=>{if(!ok)throw Error(step);};
+function panel(){
+  for(let attempt=0;attempt<5;attempt++){
+    const xml=adb('exec-out','uiautomator','dump','/dev/tty');
+    if(xml.includes('dev.lumacam.app')&&xml.includes('https://10.0.2.')&&xml.includes('</hierarchy>'))return xml;
+  }
+  throw Error('UI unavailable');
+}
+async function test(){
+  const ui=panel();
+  check(ui.includes('dev.lumacam.app'));
+  const pin=ui.match(/text="(\d{4}) (\d{4})"/);
+  const hash=ui.match(/text="([A-F0-9]{32})(?:&#10;|\n|&#xA;)([A-F0-9]{32})"/);
+  const url=ui.match(/text="(https:\/\/10\.0\.2\.\d{1,3}:8443)"/)?.[1];
+  step='Read code from active dialog';check(pin);
+  step='Read fingerprint';check(hash);
+  step='Read address';check(url);
+  step='Check app certificate fingerprint';
+  const cert=await new Promise((resolve,reject)=>{
+    const s=tls.connect({host:'127.0.0.1',port:relay,rejectUnauthorized:false},()=>{
+      resolve(new X509Certificate(s.getPeerCertificate().raw));s.end();
+    });
+    s.on('error',reject);s.setTimeout(12000,()=>s.destroy(new Error('Timeout')));
+  });
+  check(cert.fingerprint256.replaceAll(':','')===hash[1]+hash[2]);
+  const spki=createHash('sha256').update(cert.publicKey.export({format:'der',type:'spki'})).digest('base64');
+  const proxy=http.createServer((req,res)=>{res.writeHead(403);res.end()});
+  proxy.on('connect',(req,s,head)=>{
+    if(req.url!==url.slice(8)){s.destroy();return;}
+    const upstream=net.connect(relay,'127.0.0.1',()=>{
+      s.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if(head.length)upstream.write(head);s.pipe(upstream);upstream.pipe(s);
+    });
+    s.on('error',()=>upstream.destroy());upstream.on('error',()=>s.destroy());
+  });
+  await new Promise(r=>proxy.listen(0,'127.0.0.1',r));
+  let browser;
+  try{
+    step='Open the real HTTPS viewer';
+    browser=await chromium.launch({headless:true,args:['--ignore-certificate-errors-spki-list='+spki,
+         '--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream'],
+       proxy:{server:'http://127.0.0.1:'+proxy.address().port}});
+    const page=await browser.newPage({viewport:{width:1300,height:880}});
+    const errors=[];
+    page.on('pageerror',()=>errors.push(1));
+    const get=path=>page.evaluate(async p=>(await fetch(p)).status,path);
+    await page.goto(url,{timeout:35000});
+    await page.waitForSelector('#pin');
+    await page.screenshot({path:dir+'/viewer-login.png'});
+    step='Reject unauthenticated snapshot and video';
+    const request=path=>page.evaluate(async p=>(await fetch(p,{method:'POST',headers:{'X-LumaCam':'1'}})).status,path);
+    check(await get('/still')===401 && await get('/live')===401);
+    step='Reject unauthenticated voice';
+    check(await get('/talk')===401 && await request('/talk/start')===401);
+    step='Enter one-time code';
+    await page.locator('#pin').fill(pin[1]+pin[2]);await page.locator('#connect').click();
+    step='Receive live JPEGs';
+    await page.waitForFunction(()=>document.querySelector('#metrics').textContent.includes('fps'),null,{timeout:30000});
+    const dims=await page.locator('#frame').evaluate(c=>[c.width,c.height]);
+    check(dims[0]>0&&dims[1]>0);
+    await page.screenshot({path:dir+'/viewer-live.png'});
+    step='Authorized snapshot and replay check';
+    check(await get('/still')===200);
+    const replay=await page.evaluate(async code=>(await fetch('/pair',{method:'POST',body:code,headers:{'X-LumaCam':'1'}})).status,pin[1]+pin[2]);
+    check(replay===401);
+    step='Pause, save a JPEG and resume';
+    await page.locator('#pause').click();
+    check(await page.locator('#state').textContent()==='已暂停');
+    const [image]=await Promise.all([page.waitForEvent('download'),page.locator('#capture').click()]);
+    await image.saveAs(dir+'/viewer-shot.jpg');
+    check(fs.statSync(dir+'/viewer-shot.jpg').size>1000);
+    await page.locator('#pause').click();
+    await page.waitForFunction(()=>document.querySelector('#state').textContent==='实时画面');
+    await page.setViewportSize({width:390,height:844});
+    await page.screenshot({path:dir+'/viewer-mobile.png'});
+    if(process.env.LUMA_TEST_TALK==='1'){
+      step='Require explicit call and reject missing request header';
+      check(await get('/talk')===204 && await request('/talk/pcm')===409);
+      check(await page.evaluate(async()=>(await fetch('/talk/start',{method:'POST'})).status)===403);
+      const join=page.locator('#joinTalk'),ptt=page.locator('#speak');
+      const incoming=()=>page.waitForResponse(r=>r.url().endsWith('/talk/pcm')&&r.status()===200&&Number(r.headers()['content-length'])>0,{timeout:12000});
+      step='Receive mobile PCM after joining';
+      const audio=incoming();
+      await join.click();
+      await audio;
+      check(await ptt.isVisible() && await request('/talk/start')===409);
+      step='Refuse malformed audio blocks';
+      check(await page.evaluate(async()=>(await fetch('/talk/pcm',{method:'POST',body:'bad',headers:{'X-LumaCam':'1'}})).status)===400);
+      step='Push to talk with synthetic audio';
+      await ptt.scrollIntoViewIfNeeded();
+      const rect=await ptt.boundingBox();
+      const sent=page.waitForResponse(r=>r.url().endsWith('/talk/pcm')&&r.status()===200&&
+        r.request().postDataBuffer()?.length===3200&&r.request().postDataBuffer().some(byte=>byte!==0),{timeout:12000});
+      await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+      await page.mouse.down();await sent;await page.mouse.up();
+      step='Release to listen';
+      await incoming();
+      check(await ptt.getAttribute('aria-pressed')==='false');
+      await page.screenshot({path:dir+'/viewer-intercom.png'});
+      step='Hang up closes the microphone session';
+      const end=page.waitForResponse(r=>r.url().endsWith('/talk/end'));
+      await join.click();
+      check((await end).status()===204 && await request('/talk/pcm')===409 && !await ptt.isVisible());
+      console.log('PASS intercom authorization / single speaker / PCM receive / non-silent synthetic PTT / release / hang up');
+    }else{
+      step='Reject voice when not enabled';
+      check(await get('/talk')===403 && await request('/talk/start')===403 && !await page.locator('#talkPanel').isVisible());
+      console.log('PASS intercom disabled by default');
+    }
+    step='Invalidate cookie on disconnected client';
+    const bye=page.waitForResponse(r=>r.url().endsWith('/bye'));
+    await page.locator('#exit').click();
+    check((await bye).status()===204&&await get('/still')===401);
+    if(process.env.LUMA_TEST_BACKGROUND==='1'){
+      step='Foreground-only share';
+      const next=panel().match(/text="(\d{4}) (\d{4})"/);
+      check(next);
+      await page.locator('#pin').fill(next[1]+next[2]);await page.locator('#connect').click();
+      await page.waitForFunction(()=>document.querySelector('#state').textContent==='实时画面');
+      if(process.env.LUMA_TEST_TALK==='1') {
+        step='Explicitly rejoin after fresh pairing';
+        await page.locator('#joinTalk').click();
+        await page.waitForSelector('#speak:visible');
+      }
+      step='Phone Home and viewer disconnect';
+      adb('shell','input','keyevent','3');
+      await page.waitForFunction(()=>document.querySelector('#state').textContent.includes('连接中断'),null,{timeout:25000});
+      check(!await page.locator('#speak').isVisible());
+      step='HTTPS port after live video disconnect';
+      const result=adb('shell','toybox nc -z -w 1 '+url.split('/')[2].split(':')[0]+' 8443 >/dev/null 2>&1 && echo active || echo closed');
+      check(result.trim()==='closed');
+      step='Android Home transition';
+      let foreground=false;
+      for(let i=0;i<25;i++){
+        const focus=adb('shell','dumpsys','window').split('\n').find(l=>l.includes('mCurrentFocus='));
+        if(focus&&focus.includes('Window{')&&!focus.includes('dev.lumacam.app')){foreground=true;break;}
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      check(foreground);
+      console.log('PASS active viewer disconnected and HTTPS listener closed on Home');
+    }
+    step='Browser page errors';check(!errors.length);
+    console.log('PASS HTTPS / pinned certificate / 401 before pairing / live '+dims.join('x')+' / reject replay / JPEG / pause / resume / revoke');
+  }finally{
+    if(browser)await browser.close();proxy.close();
+  }
+}
+test().then(()=>process.exit(0)).catch(e=>{console.error('FAIL',step,e.name);process.exit(1);});

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c1013"><title>镜泊 · 局域网取景</title>
+<link rel="stylesheet" href="/viewer.css"><script defer src="/voice.js"></script><script defer src="/viewer.js"></script>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" class="defs"><defs>
+<symbol id="logo" viewBox="0 0 48 48"><path d="M18 5H13Q5 5 5 13V18M43 18V13Q43 5 35 5H30M43 30V35Q43 43 35 43H30M18 43H13Q5 43 5 35V30" stroke-width="3.5"/>
+<path fill="currentColor" stroke="none" d="M24 12A12 12 0 1 0 36 24 10 10 0 0 1 24 12Z"/><path fill="white" stroke="none" d="M31 11l2.3 5.7L39 19l-5.7 2.3L31 27l-2.3-5.7L23 19l5.7-2.3Z"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+<symbol id="flip" viewBox="0 0 24 24"><path d="M12 2v20M8 6v12H2ZM16 6v12h6Z"/></symbol>
+<symbol id="hold" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8Z"/></symbol>
+</defs></svg>
+<header><div class="brand"><svg><use href="#logo"/></svg>镜泊 <span>LumaCam</span></div>
+<div class="secure"><svg><use href="#lock"/></svg>局域网加密连接</div></header>
+<main id="login">
+<section class="pair">
+<div class="scene" aria-hidden="true">
+<svg viewBox="0 0 520 560" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#142638"/><stop offset=".45" stop-color="#438987"/><stop offset=".70" stop-color="#c8e6bc"/><stop offset="1" stop-color="#173e45"/></linearGradient>
+<linearGradient id="lake" x2="0" y2="1"><stop stop-color="#6eb2a2"/><stop offset="1" stop-color="#102328"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#fdffce" stop-opacity=".52"/><stop offset="1" stop-color="#d8f4c5" stop-opacity="0"/></radialGradient>
+<path id="tree" d="M0 0-8 23-4 21-13 39-7 36-17 55H17L7 36 13 39 4 21 8 23Z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0H520V560H0Z"/>
+<circle cx="284" cy="199" r="183" fill="url(#halo)"/><circle cx="284" cy="199" r="44" fill="#fff9d6"/>
+<g fill="#fff" opacity=".85"><circle cx="180" cy="86" r="1.6"/><circle cx="340" cy="100" r="1.8"/><circle cx="421" cy="165" r="1"/><circle cx="195" cy="196" r="1.4"/><circle cx="221" cy="118" r=".9"/><circle cx="120" cy="148" r="1"/><circle cx="391" cy="66" r="1.2"/></g>
+<path fill="#55948d" d="M0 223 82 245 159 224 223 269 247 258 294 277 386 203 440 233 520 175V400H0Z"/>
+<path fill="#346965" d="M0 226 86 270 148 257 259 325 356 284 372 277 411 278 520 221V400H0Z"/>
+<path fill="#1c4b4b" d="M0 277 99 303 125 319 181 322 242 354 297 341 339 330 520 242V400H0Z"/>
+<path fill="url(#lake)" d="M0 351H520V560H0Z"/>
+<path fill="#112f34" d="M0 273 63 327 122 344 213 365 0 382ZM520 280 449 327 357 354 329 362 520 369Z"/>
+<g id="trees" fill="#112f34"></g>
+<g stroke="#fdf9ca" stroke-linecap="round" opacity=".6"><path d="M263 358h44m-54 5h45m-27 8h48m-55 4h28m-38 9h64m-31 11h48m-84 5h34m-12 12h46m-110 9h87m-31 12h35m-53 9h21"/></g>
+<path fill="#0c2025" d="M0 388 65 431 172 469 249 512 361 477 520 401V560H0Z"/><g id="foreground" fill="#0c2025"></g>
+<path stroke="white" stroke-width="2" fill="none" opacity=".75" d="M45 80V45H80M440 45H475V80M45 480V515H80M440 515H475V480"/>
+</svg>
+</div>
+<form id="form">
+<small>LOCAL VIEWER</small>
+<h1>连接摄像头</h1>
+<p>输入手机「局域网分享」里的 8 位配对码。</p>
+<label for="pin">一次性配对码</label>
+<input id="pin" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" placeholder="00000000" required>
+<button id="connect" type="submit">开始观看 <svg><use href="#arrow"/></svg></button>
+<div id="error" role="status"></div>
+<footer>画面仅在本地网络传输。请先核对手机显示的证书指纹。</footer>
+</form>
+</section>
+</main>
+<main id="viewer" hidden>
+<section class="monitor">
+<div class="bar"><strong><i id="led"></i><span id="state" role="status">连接中</span></strong><button id="exit">断开连接</button></div>
+<div id="screen"><canvas id="frame"></canvas><span id="clock"></span></div>
+<div class="bar controls">
+<span id="metrics">等待画面</span>
+<div><button id="pause"><svg><use href="#hold"/></svg><span>暂停</span></button><button id="capture"><svg><use href="#camera"/></svg>抓图</button><button id="mirror" aria-label="镜像" title="镜像"><svg><use href="#flip"/></svg></button><button id="expand" aria-label="全屏" title="全屏"><svg><use href="#full"/></svg></button></div>
+</div>
+<div id="talkPanel" class="bar" hidden>
+<span id="talkState" role="status"></span>
+<div><button id="speak" aria-pressed="false" hidden>按住说话</button><button id="joinTalk">加入对讲</button></div>
+</div>
+</section>
+</main>
+</body></html>

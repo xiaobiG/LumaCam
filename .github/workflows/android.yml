@@ -1,0 +1,156 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    name: Test, lint and assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check wrapper and source tree
+        run: |
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          python3 qa/check_public.py
+          for f in app/src/main/assets/*.js qa/*.cjs; do node --check "$f"; done
+      - name: Prepare Android SDK
+        run: |
+          if [[ ! -e "$ANDROID_HOME/platforms/android-36/android.jar" || ! -e "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          fi
+      - name: Run JVM tests, Android lint and APK builds
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest assembleRelease
+      - name: Check licenses and viewer modules in the APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          for f in LICENSE THIRD_PARTY.md licenses/*.txt; do
+            unzip -p "$apk" "assets/$f" | cmp - "$f"
+          done
+          for f in app/src/main/assets/*; do
+            unzip -p "$apk" "assets/${f##*/}" | cmp - "$f"
+          done
+      - name: Prepare tag artifacts
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${GITHUB_REF_NAME#v}"
+          dir=app/build/outputs/apk/release
+          jq -e --arg v "$version" '.applicationId == "dev.lumacam.app.release" and .elements[0].versionName == $v' "$dir/output-metadata.json"
+          mkdir unsigned
+          cp "$dir/app-release-unsigned.apk" unsigned/
+          git archive --format=zip --prefix="LumaCam-$version/" -o "unsigned/LumaCam-$version-source.zip" HEAD
+          cp docs/release-notes.md unsigned/
+      - name: Transfer unsigned build
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign and verify APK
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned
+          path: unsigned
+      - name: Align APK and check package identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then sdkmanager 'build-tools;36.0.0'; fi
+          "$tools/zipalign" -P 16 -f 4 unsigned/app-release-unsigned.apk aligned.apk
+          "$tools/aapt" dump badging aligned.apk > badging.txt
+          grep -F "package: name='dev.lumacam.app.release'" badging.txt
+          grep -F "versionName='${GITHUB_REF_NAME#v}'" badging.txt
+          if grep -q '^application-debuggable' badging.txt; then exit 1; fi
+          mkdir publish
+      - name: Sign with the release environment key
+        shell: bash
+        env:
+          KEYSTORE_DATA: ${{ secrets.LUMA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.LUMA_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/luma.XXXXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_DATA" | base64 --decode > "$key"
+          unset KEYSTORE_DATA
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$key" --ks-key-alias lumacam \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false \
+            --out "publish/LumaCam-${GITHUB_REF_NAME#v}.apk" aligned.apk
+      - name: Verify certificate, alignment and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          cp "unsigned/LumaCam-$version-source.zip" unsigned/release-notes.md publish/
+          cd publish
+          apk="LumaCam-$version.apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee ../cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 5a0a3699f15daa12479df4c015e182cc63a829ddede7c378248b674daaa79bad' ../cert.txt
+          sha256sum "$apk" "LumaCam-$version-source.zip" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified
+          path: publish/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish GitHub Release
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: verified
+      - name: Publish only the verified files for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "镜泊 LumaCam $version" --notes-file release-notes.md \
+            "LumaCam-$version.apk" "LumaCam-$version-source.zip" SHA256SUMS

@@ -1,0 +1,11 @@
+<resources>
+    <string name="name">镜泊</string>
+    <string name="camera_status">●　%1$s</string>
+    <string name="camera_details">%1$s   ·   %2$s   ·   %3$s%4$s</string>
+    <string name="fingerprint">%1$s\n%2$s</string>
+    <string name="pin">%1$s %2$s</string>
+    <string name="viewer_connected">已验证  ·  %1$s  ·  %2$d × %3$d</string>
+    <string name="wall_choice">%1$s   ·   %2$s</string>
+    <string name="wall_selected">已选 %1$d 路</string>
+    <string name="wall_status">%1$d / %2$d 在线  ·  %3$s</string>
+</resources>
