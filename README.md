@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-11705a)](LICENSE)
 ![Android 8+](https://img.shields.io/badge/Android-8.0%2B-11705a)
 
-用一台 Android 手机拍摄，在另一台手机或电脑浏览器上查看。镜泊支持局域网加密观看、网页对讲、移动事件回看和多路摄像头预览。无需注册账号，默认只在本机预览。
+用一台 Android 手机拍摄，在另一台手机或电脑浏览器上查看。镜泊支持 WebRTC 局域网直连、网页对讲、离线人形侦测、事件时间轴和本机加密录像。无需注册账号，默认只在本机预览。
 
 [下载正式版](https://github.com/xiaobiG/LumaCam/releases/latest) · [使用说明](docs/guide.md) · [签名核验](docs/releasing.md) · [隐私与权限](docs/privacy.md) · [更新记录](CHANGELOG.md)
 
@@ -17,15 +17,19 @@
 2. 另一台 Android 手机打开「设备 → 扫码连接镜泊」。电脑浏览器可打开手机显示的 HTTPS 地址。使用浏览器时，先核对自签名证书的完整 SHA-256 指纹。无法核对时请改用镜泊扫码。
 3. 输入手机显示的 8 位一次性配对码。取景端离开前台会停止分享。要使用网页对讲，请在分享前进入拍摄设置，允许本次对讲。
 
-正式版支持 Android 8.0 及以上。正式包与早期调试包可以并存，数据独立。卸载旧版本前请先导出需要保留的内容。
+正式版支持 Android 8.0 及以上，1.2.0 正式版可直接升级。正式包与早期调试包可以并存，数据独立。卸载旧版本前请先导出需要保留的内容。
 
 ## 能做什么
 
 | 场景 | 操作与限制 |
 | --- | --- |
 | 临时查看 | 通过 HTTPS 配对，支持暂停、镜像、全屏和网页抓图。二维码不含配对码。 |
+| 低延迟观看 | 浏览器配对后点「低延迟视频」。每次限一个直连，默认静音。允许本次对讲后可选实时收音。直连失败自动恢复普通画面。 |
 | 网页对讲 | 手机逐次授权，网页主动加入。按住说话，松开收听。每次限一名对讲用户。 |
 | 记录移动事件 | 本机分析亮度变化、噪声与连通区域。可选中心区域和灵敏度，保存事件照片和短片。 |
+| 离线人形侦测 | 拍摄设置中开启，再点「人形」。使用随包模型在手机上判断画面是否有人。无需联网，不识别身份。 |
+| 事件时间轴 | 「回看 → 事件时间轴」按日期、类型和小时查找，同一事件中的照片和视频可分别打开。 |
+| 本机加密 | 拍摄设置中启用后，新照片和录像按文件加密。旧文件保持原状。**卸载或清除数据会丢失密钥，重要内容请先导出。** |
 | 循环录像 | 选择分段时长和保留段数。可以保护重要片段。达到上限会删除最早的未保护循环片段。 |
 | 熄屏录像 | 从「更多」开启持续录像。每 10 分钟或约 1.9 GB 另存一段，静音且不覆盖历史文件。通知栏可停止。 |
 | 连接摄像头 | ONVIF 发现与配置导入，RTSP 单路播放或两到四路同屏。 |
@@ -49,6 +53,9 @@ cd LumaCam
 | --- | --- |
 | [CameraSession](app/src/main/java/dev/lumacam/app/CameraSession.java)、[Motion](app/src/main/java/dev/lumacam/app/Motion.java)、[RecordingService](app/src/main/java/dev/lumacam/app/RecordingService.java) | 取景、事件侦测与持续录像 |
 | [StreamServer](app/src/main/java/dev/lumacam/app/StreamServer.java)、[Intercom](app/src/main/java/dev/lumacam/app/Intercom.java)、[网页端](app/src/main/assets/) | HTTPS 分享、配对与对讲 |
+| [RtcLink](app/src/main/java/dev/lumacam/app/RtcLink.java)、[RtcSignal](app/src/main/java/dev/lumacam/app/RtcSignal.java) | WebRTC 音视频和局域网直连 |
+| [PersonDetector](app/src/main/java/dev/lumacam/app/PersonDetector.java)、[Timeline](app/src/main/java/dev/lumacam/app/Timeline.java) | 离线推理与事件分组 |
+| [VaultFile](app/src/main/java/dev/lumacam/app/VaultFile.java)、[Vault](app/src/main/java/dev/lumacam/app/Vault.java) | 分块加密、设备密钥与录像写入 |
 | [RtspServer](app/src/main/java/dev/lumacam/app/RtspServer.java)、[Publisher](app/src/main/java/dev/lumacam/app/Publisher.java) | H.264 输出与推流 |
 | [Onvif](app/src/main/java/dev/lumacam/app/Onvif.java)、[WallActivity](app/src/main/java/dev/lumacam/app/WallActivity.java) | 设备接入与多路播放 |
 | [QA](qa/README.md)、[Actions](.github/workflows/android.yml) | 自动化检查、模拟器验收、签名与发布 |
@@ -61,4 +68,4 @@ cd LumaCam
 
 ## English
 
-LumaCam is an Android camera and LAN viewer with HTTPS pairing, optional push-to-talk, motion events, local recording, ONVIF discovery and RTSP playback. It can also send H.264 video to an RTMP or SRT server. The current UI is in Simplified Chinese. Use these unencrypted transports only on trusted networks. The [latest release](https://github.com/xiaobiG/LumaCam/releases/latest) contains the signed APK, matching source and checksums.
+LumaCam is an Android camera and LAN viewer with HTTPS pairing, direct WebRTC streaming, optional push-to-talk, offline person detection, an event timeline, encrypted local recording, ONVIF discovery and RTSP playback. Export important recordings before uninstalling or clearing app data. Encrypted recordings depend on a device-bound key. It can also send H.264 video to an RTMP or SRT server. The current UI is in Simplified Chinese. Use these unencrypted transports only on trusted networks. The [latest release](https://github.com/xiaobiG/LumaCam/releases/latest) contains the signed APK, matching source and checksums.

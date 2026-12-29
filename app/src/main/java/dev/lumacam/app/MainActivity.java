@@ -524,7 +524,7 @@ public final class MainActivity extends Ui {
             : !cam.ready
                 ? "启动中"
                 : s != null
-                    ? "分享中  ·  " + s.viewers.get() + " 路"
+                    ? "分享中  ·  " + s.viewerCount() + " 路"
                     : rtsp != null ? "RTSP 服务中" : "本机预览";
     if (publisher != null)
       status = publisher.label() + (cam.recording() ? " · " + cam.timer() : "");
@@ -536,17 +536,27 @@ public final class MainActivity extends Ui {
             && prefs.getBoolean("audio", false)
             && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
+    Intercom call = s == null ? null : s.voice();
+    String sound = call != null && call.busy() ? "网页收音中" : audio ? "录像收音" : "静音";
     details.setText(
         getString(
             R.string.camera_details,
             cam.lens(),
             cam.resolution,
-            audio ? "录像收音" : "静音",
-            cam.detecting() ? "   ·   变化 " + cam.motionLevel + "%" : ""));
+            sound + (Vault.enabled(this) ? " · 加密" : ""),
+            cam.detecting()
+                ? prefs.getBoolean("people", false)
+                    ? (cam.confidence < 0 ? " · 模型预热" : " · 人形 " + cam.confidence + "%")
+                    : "   ·   变化 " + cam.motionLevel + "%"
+                : ""));
     light.color(cam.torch() ? MINT : cam.flash() ? TEXT : 0x88ffffff);
     grid.color(prefs.getBoolean("grid", false) ? MINT : TEXT);
     motionIcon.color(cam.detecting() ? MINT : TEXT);
-    motionLabel.setText(cam.detecting() ? "侦测中" : "侦测");
+    motionLabel.setText(
+        prefs.getBoolean("people", false)
+            ? cam.detecting() ? "识别中" : "人形"
+            : cam.detecting() ? "侦测中" : "侦测");
+    ((View) motionLabel.getParent()).setContentDescription(motionLabel.getText());
     motionLabel.setTextColor(cam.detecting() ? MINT : TEXT);
     guides.setArmed(cam.detecting() && prefs.getBoolean("center", false));
     String rec = cam.recording() ? "停止" : "录像";
@@ -560,9 +570,9 @@ public final class MainActivity extends Ui {
       ((View) recordLabel.getParent()).setContentDescription(rec);
     }
     String title =
-        s != null ? "管理分享  ·  " + s.viewers.get() + " 路观看" : opening ? "正在创建加密连接…" : "开启局域网分享";
-    Intercom call = s == null ? null : s.voice();
-    if (call != null) title = call.busy() ? "对讲中  ·  管理分享" : "管理分享  ·  允许对讲";
+        s != null ? "管理分享  ·  " + s.viewerCount() + " 路观看" : opening ? "正在创建加密连接…" : "开启局域网分享";
+    if (s != null && s.rtc.listening()) title = "实时收音中 · 管理分享";
+    else if (call != null) title = call.busy() ? "对讲中  ·  管理分享" : "管理分享  ·  允许对讲";
     else if (s == null && allowVoice && !opening) title = "开启局域网分享及对讲";
     shareLabel.setText(title);
     shareButton.setContentDescription(title);
@@ -652,7 +662,8 @@ public final class MainActivity extends Ui {
     backgroundStatus = text("", 17, MINT, true);
     put(box, backgroundStatus, H, H);
     gap(box, 16);
-    TextView note = label("摄像头正在使用中 · 静音\n锁屏后继续录像，通知栏可随时停止。");
+    TextView note =
+        label("摄像头正在使用中 · 静音" + (Vault.enabled(this) ? " · 加密" : "") + "\n锁屏后继续录像，通知栏可随时停止。");
     note.setGravity(Gravity.CENTER);
     put(box, note, W, H);
     gap(box, 22);

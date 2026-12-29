@@ -31,6 +31,7 @@ public final class RecordingService extends Service implements LifecycleOwner {
   private ProcessCameraProvider provider;
   private VideoCapture<Recorder> capture;
   private Recording recording;
+  private CaptureOutput currentOutput;
   private Executor main;
   private boolean stopping, started;
   private long heartbeat, completed;
@@ -118,7 +119,9 @@ public final class RecordingService extends Service implements LifecycleOwner {
         new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.brand)
             .setContentTitle("镜泊正在使用摄像头")
-            .setContentText((front ? "前置" : "后置") + " · 静音录像，仅保存在本机")
+            .setContentText(
+                (front ? "前置" : "后置")
+                    + (Vault.enabled(this) ? " · 静音加密录像，仅保存在本机" : " · 静音录像，仅保存在本机"))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
@@ -194,23 +197,20 @@ public final class RecordingService extends Service implements LifecycleOwner {
       return;
     }
     try {
-      File file = Library.next(this, "video", ".mp4");
+      File file = Library.next(this, "video", Vault.enabled(this) ? ".lcv" : ".mp4");
       if (file.exists()) {
         end("文件名冲突，已停止录像");
         return;
       }
       writing = file;
-      FileOutputOptions output =
-          new FileOutputOptions.Builder(file)
-              .setFileSizeLimit(Math.min(free - RESERVE, 1_900_000_000L))
-              .setDurationLimitMillis(600000)
-              .build();
+      CaptureOutput output =
+          new CaptureOutput(this, file, Math.min(free - RESERVE, 1_900_000_000L), 600000);
+      currentOutput = output;
       heartbeat = SystemClock.elapsedRealtime();
       part++;
       recording =
-          capture
-              .getOutput()
-              .prepareRecording(this, output)
+          output
+              .prepare(this, capture.getOutput())
               .start(
                   main,
                   event -> {
@@ -221,6 +221,15 @@ public final class RecordingService extends Service implements LifecycleOwner {
                     }
                     if (!(event instanceof VideoRecordEvent.Finalize finish)) return;
                     recording = null;
+                    currentOutput = null;
+                    if (!output.finish()) {
+                      writing = null;
+                      if (stopping) {
+                        error = "加密文件写入失败";
+                        finishService();
+                      } else end("加密文件写入失败");
+                      return;
+                    }
                     if (file.equals(writing)) writing = null;
                     if (stopping) {
                       finishService();
@@ -235,7 +244,11 @@ public final class RecordingService extends Service implements LifecycleOwner {
                       handler.post(this::record);
                     } else end("持续录像中断，请检查相机和可用空间");
                   });
-    } catch (RuntimeException e) {
+    } catch (java.io.IOException | RuntimeException e) {
+      if (currentOutput != null) {
+        currentOutput.finish();
+        currentOutput = null;
+      }
       end("无法开始持续录像");
     }
   }

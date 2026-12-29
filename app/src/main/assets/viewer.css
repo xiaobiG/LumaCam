@@ -21,7 +21,7 @@ p{margin:0 0 34px;color:var(--muted);font-size:14px}
 label{font-size:13px;display:block;margin-bottom:9px}
 input{width:100%;height:65px;border:1px solid #334046;color:#fff;background:#0c1216;font:500 25px ui-monospace,monospace;font-variant-numeric:tabular-nums;letter-spacing:.45em;text-indent:.45em;text-align:center;border-radius:14px}
 input::placeholder{color:#536067}input:focus-visible,button:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
-button{height:45px;padding:0 16px;border:0;cursor:pointer;background:#252e34;color:#f3f6f5;border-radius:12px;font:inherit;font-weight:550;justify-content:center;gap:9px;transition:.18s}
+button{height:45px;padding:0 16px;border:0;cursor:pointer;background:#252e34;color:#f3f6f5;border-radius:12px;font:inherit;font-weight:550;justify-content:center;gap:9px;white-space:nowrap;transition:filter .18s,background-color .18s}
 button:hover{filter:brightness(1.14)}button:active{transform:scale(.97)}button:disabled{opacity:.46;cursor:default}
 #connect{margin-top:17px;background:var(--mint);color:#10231e;height:54px;width:100%;font-size:16px;font-weight:650}
 #error{font-size:13px;min-height:34px;padding-top:6px;color:#ffaaa5}
@@ -41,7 +41,7 @@ canvas{object-fit:contain;width:100%;height:100%}
 header{height:66px}.brand{font-size:19px}.brand span{display:none}
 main{min-height:calc(100dvh - 66px);padding:20px 15px}
 .pair{max-width:420px;display:block}.scene{height:clamp(120px,23vh,220px)}form{padding:25px}h1{font-size:26px;margin-top:6px}p{margin-bottom:22px}footer{padding-top:14px}
-#viewer{padding:12px}.bar{padding:13px 16px;min-height:56px}.controls>div{width:100%;gap:8px;justify-content:space-between}.controls button{padding:0 12px;font-size:14px}.controls{justify-content:center}input{font-size:22px}
+#viewer{padding:12px}.bar{padding:13px 16px;min-height:56px}.controls>div{width:100%;gap:8px;justify-content:space-between}.controls button{padding:0 clamp(6px,2.9vw,12px);font-size:14px}.controls{justify-content:center}input{font-size:22px}
 }
 
 #talkPanel{border-top:1px solid var(--line);color:var(--muted);font-size:14px}
@@ -49,4 +49,12 @@ main{min-height:calc(100dvh - 66px);padding:20px 15px}
 #speak{touch-action:none;user-select:none;-webkit-user-select:none;background:var(--mint);color:var(--ink)}
 #speak[aria-pressed=true]{background:#ffb6a9}
 .monitor:has(#talkPanel:not([hidden])) #screen:not(.max):not(:fullscreen){height:clamp(200px,calc(100dvh - 395px),700px)}
-@media(max-width:740px){#talkPanel>div{width:100%}#talkPanel button{flex:1}}
+@media(max-width:740px){#talkPanel>div{width:100%}#talkPanel button{flex:1;min-width:100px}}
+
+#rtcPanel{border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+#rtcPanel>div{display:flex;gap:8px;flex-wrap:wrap}
+#rtcPanel button{font-size:14px}
+#lowLatency:not(.active){color:var(--mint)}
+.monitor:has(#rtcPanel:not([hidden])) #screen:not(.max):not(:fullscreen){height:clamp(205px,calc(100dvh - 385px),730px)}
+.monitor:has(#rtcPanel:not([hidden])):has(#talkPanel:not([hidden])) #screen:not(.max):not(:fullscreen){height:clamp(196px,calc(100dvh - 460px),660px)}
+@media(max-width:740px){#rtcPanel>div{width:100%}#rtcPanel button{flex:auto;padding:0 9px;font-size:13px}}

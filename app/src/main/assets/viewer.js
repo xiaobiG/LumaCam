@@ -15,10 +15,11 @@ let controller, paused=false, linked=false, lastFrame=false, timer, generation=0
 const post=(path,body="")=>fetch(path,{method:"POST",body,headers:{"X-LumaCam":"1"},cache:"no-store"});
 function status(s,ok=false){$('state').textContent=s;$('led').classList.toggle('on',ok);}
 function stop(){
+  window.rtc?.close();
   ++generation; clearTimeout(timer); controller?.abort(); controller=null;
 }
 function login(error=""){
-  intercom.hide();stop();linked=false;paused=false;lastFrame=false;
+  linked=false;stop();intercom.hide();paused=false;lastFrame=false;
   $('frame').width=0;$('viewer').hidden=true;$('login').hidden=false;
   $('clock').textContent="";$('metrics').textContent="等待画面";
   $('error').textContent=error;$('pin').value="";$('screen').classList.remove("max");
@@ -73,6 +74,7 @@ async function play(){
       ctx.drawImage(image,0,0);image.close();
       $('capture').disabled=false;lastFrame=true;status("实时画面",true);
       $('clock').textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+      if (!frameCount && $("metrics").textContent==="等待画面") $("metrics").textContent=$("frame").width+" × "+$("frame").height+"  ·  JPEG";
       frameCount++;
       const dt=performance.now()-start;
       if(dt>1000){
@@ -87,6 +89,7 @@ async function play(){
   }
 }
 function togglePause(value){
+  $("lowLatency").disabled=$("liveSound").disabled=value;
   paused=value;$('pause').querySelector('span').textContent=paused?"继续":"暂停";
   $('pause').querySelector('use').setAttribute('href',paused?"#play":"#hold");
   if(paused){intercom.leave();stop();status("已暂停");}else play();

@@ -1,12 +1,14 @@
-镜泊适用于 Android 8.0 及以上。下载下方 `.apk` 安装，`-source.zip` 为对应源码，`SHA256SUMS` 用于核对两个文件。
+适用于 Android 8.0 及以上。安装 `LumaCam-1.3.0.apk`，1.2.0 正式版可直接升级。对应源码和 `SHA256SUMS` 随附在下方。
 
 ### 本版新增
 
-- 静音持续录像，支持熄屏分段保存和通知栏停止。
-- 手机逐次授权的网页双向对讲。按住说话，松开收听。
-- 将 H.264 视频推送到自有 RTMP / SRT 服务器。
-- 基于连通区域和噪声自适应的移动侦测过滤。
+- **WebRTC 低延迟观看**。在浏览器完成 HTTPS 配对后手动切换。默认静音，手机允许本次对讲后才可选收音。直连失败会恢复普通画面。
+- **离线人形侦测**。在拍摄设置中开启，再点「人形」。模型随包提供，处理在手机上完成，不辨认身份。
+- **事件时间轴**。在回看中按日期、小时及移动或人形筛选，同一事件可分别查看照片与短片。
+- **可选本机加密**。对新拍摄的照片、手动录像、事件、循环和持续录像生效，支持直接回放。旧文件保持原状。
 
-正式包 `dev.lumacam.app.release` 与早期调试包并存，数据独立。卸载旧应用前请先导出需要的录像。RTSP、RTMP 和此版本的 SRT 未加密，仅限可信网络。真机长时录制和语音质量可能因设备而异。
+**卸载或清除应用数据会丢失解密密钥。** 重要记录请先导出，导出的普通文件不再受本机加密保护。
 
-[使用说明](https://github.com/xiaobiG/LumaCam/blob/main/docs/guide.md) · [签名核验](https://github.com/xiaobiG/LumaCam/blob/main/docs/releasing.md) · [GPL-3.0-only](https://github.com/xiaobiG/LumaCam/blob/main/LICENSE)
+直连依赖浏览器与局域网 UDP 可用性。模型可能漏报或误报。正式包与调试包数据独立。RTSP、RTMP 与当前 SRT 配置未加密，请仅在可信网络使用。
+
+[使用说明](https://github.com/xiaobiG/LumaCam/blob/v1.3.0/docs/guide.md) · [签名核验](https://github.com/xiaobiG/LumaCam/blob/v1.3.0/docs/releasing.md) · [GPL-3.0-only](https://github.com/xiaobiG/LumaCam/blob/v1.3.0/LICENSE)

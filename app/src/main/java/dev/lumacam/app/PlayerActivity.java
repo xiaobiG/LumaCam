@@ -23,6 +23,40 @@ public final class PlayerActivity extends Ui {
   private File local;
   private String address;
   private Dialog prompt;
+  private final androidx.activity.result.ActivityResultLauncher<Intent> save =
+      registerForActivityResult(
+          new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+          result -> {
+            if (result.getResultCode() != RESULT_OK || result.getData() == null) return;
+            Uri target = result.getData().getData();
+            if (target == null
+                || local == null
+                || !Vault.sealed(local)
+                || !"content".equals(target.getScheme())) return;
+            File original = local;
+            new Thread(
+                    () -> {
+                      try (VaultFile reader = Vault.open(original);
+                          java.io.OutputStream out =
+                              getContentResolver().openOutputStream(target, "w")) {
+                        if (out == null) throw new java.io.IOException();
+                        byte[] buffer = new byte[65536];
+                        long pos = 0;
+                        while (pos < reader.size()) {
+                          int n = reader.read(pos, buffer, 0, buffer.length);
+                          if (n <= 0) throw new java.io.EOFException();
+                          out.write(buffer, 0, n);
+                          pos += n;
+                        }
+                      } catch (Exception failure) {
+                        runOnUiThread(() -> toast("导出未完成，请检查目标文件与剩余空间"));
+                        return;
+                      }
+                      runOnUiThread(() -> toast("已导出明文副本"));
+                    },
+                    "Luma export")
+                .start();
+          });
 
   @Override
   protected void onCreate(Bundle saved) {
@@ -31,6 +65,7 @@ public final class PlayerActivity extends Ui {
     address = getIntent().getStringExtra("url");
     if (file != null) {
       local = new File(Library.folder(this), file);
+      if (Vault.sealed(local)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
       if (!Library.valid(local) || !local.getName().equals(file)) {
         finish();
         return;
@@ -105,7 +140,29 @@ public final class PlayerActivity extends Ui {
     put(l, bar, W, H);
     if (local != null && !Library.video(local)) {
       ImageView photo = new ImageView(this);
-      photo.setImageBitmap(BitmapFactory.decodeFile(local.getPath()));
+      if (Vault.sealed(local)) {
+        new Thread(
+                () -> {
+                  try (VaultFile reader = Vault.open(local)) {
+                    if (reader.size() > 16777216) throw new java.io.IOException();
+                    byte[] bytes = new byte[(int) reader.size()];
+                    if (reader.read(0, bytes, 0, bytes.length) != bytes.length)
+                      throw new java.io.IOException();
+                    android.graphics.Bitmap b =
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    java.util.Arrays.fill(bytes, (byte) 0);
+                    if (b == null) throw new java.io.IOException();
+                    runOnUiThread(
+                        () -> {
+                          if (!isDestroyed()) photo.setImageBitmap(b);
+                        });
+                  } catch (Exception e) {
+                    runOnUiThread(() -> toast("密钥不可用或照片已损坏"));
+                  }
+                },
+                "Luma photo")
+            .start();
+      } else photo.setImageBitmap(BitmapFactory.decodeFile(local.getPath()));
       photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
       flex(l, photo);
     } else {
@@ -121,6 +178,26 @@ public final class PlayerActivity extends Ui {
   }
 
   void export() {
+    if (Vault.sealed(local)) {
+      new AlertDialog.Builder(this)
+          .setTitle("导出未加密的副本？")
+          .setMessage("原文件保持加密。你选择的位置将得到普通文件，其他应用或云盘可能读取和同步它。")
+          .setNegativeButton("取消", null)
+          .setPositiveButton(
+              "选择位置",
+              (dialog, id) -> {
+                boolean video = Library.video(local);
+                save.launch(
+                    new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(video ? "video/mp4" : "image/jpeg")
+                        .putExtra(
+                            Intent.EXTRA_TITLE,
+                            "LumaCam-" + local.lastModified() + (video ? ".mp4" : ".jpg")));
+              })
+          .show();
+      return;
+    }
     Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".archive", local);
     Intent intent =
         new Intent(Intent.ACTION_SEND)
@@ -149,7 +226,10 @@ public final class PlayerActivity extends Ui {
         new Player.Listener() {
           @Override
           public void onPlayerError(PlaybackException e) {
-            status.setText(local == null ? "连接失败，点此重试。需要登录请点右上角的锁。" : "此视频无法解码或录像尚未完成");
+            status.setText(
+                local == null
+                    ? "连接失败，点此重试。需要登录请点右上角的锁。"
+                    : Vault.sealed(local) ? "密钥不可用或录像不完整" : "此视频无法解码或录像尚未完成");
             status.setTextColor(RED);
             status.setOnClickListener(
                 v -> {
@@ -167,6 +247,13 @@ public final class PlayerActivity extends Ui {
         });
     if (local == null) {
       player.setMediaSource(RtspPlayback.source(address, login));
+    } else if (Vault.sealed(local)) {
+      File encrypted = local;
+      player.setMediaSource(
+          new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
+                  () -> new VaultSource(encrypted))
+              .createMediaSource(MediaItem.fromUri(Uri.fromFile(encrypted))),
+          position);
     } else player.setMediaItem(MediaItem.fromUri(Uri.fromFile(local)), position);
     player.prepare();
     player.play();

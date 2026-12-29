@@ -47,6 +47,9 @@ jobs:
           for f in LICENSE THIRD_PARTY.md licenses/*.txt; do
             unzip -p "$apk" "assets/$f" | cmp - "$f"
           done
+          for f in LICENSE THIRD_PARTY_NOTICE.txt; do
+            unzip -p "$apk" "assets/licenses/LiteRT/$f" | cmp - "app/build/generated/assets/collectReleaseLicenses/licenses/LiteRT/$f"
+          done
           for f in app/src/main/assets/*; do
             unzip -p "$apk" "assets/${f##*/}" | cmp - "$f"
           done

@@ -3,6 +3,7 @@ package dev.lumacam.app;
 import static dev.lumacam.app.Ui.*;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -113,12 +114,16 @@ final class Panels {
                     Locale.CHINA,
                     "已配对 %d 台  ·  %d 路观看  ·  离开取景页即停止",
                     server.pairing.count(),
-                    server.viewers.get());
+                    server.viewerCount());
             Intercom active = server.voice();
             info.setText(
                 active == null
                     ? count
-                    : (active.busy() ? "对讲中 · 手机麦克风已开启" : "已允许对讲") + "\n" + count);
+                    : (server.rtc.listening()
+                            ? "实时收音中 · 手机麦克风已开启"
+                            : active.busy() ? "对讲中 · 手机麦克风已开启" : "已允许对讲")
+                        + "\n"
+                        + count);
             ttl.setText(
                 server.pairing.blockedSeconds() > 0
                     ? "请在 " + server.pairing.blockedSeconds() + " 秒后重试"
@@ -172,11 +177,65 @@ final class Panels {
     LinearLayout content = a.stack(false);
     Dialog d = a.sheet("拍摄设置", content);
     SharedPreferences p = a.prefs;
+    boolean sealed = Vault.enabled(a);
+    a.put(
+        content,
+        a.button(
+            sealed ? "已开启加密 · 管理" : "开启本机加密",
+            LOCK,
+            SOFT,
+            MINT,
+            () -> {
+              if (a.cam.recording() || a.cam.detecting()) {
+                a.toast("请先停止录像与侦测");
+                return;
+              }
+              new AlertDialog.Builder(a)
+                  .setTitle(sealed ? "停止加密新文件？" : "加密新照片与录像？")
+                  .setMessage(
+                      sealed
+                          ? "之后的拍摄将保存为普通文件，已加密的文件仍可回看。"
+                          : "仅影响之后的新照片和录像，包括事件、循环与持续录像。密钥绑定本机应用，卸载、清除应用数据或密钥丢失后将无法恢复。需要保留的内容请在回看中导出。")
+                  .setNegativeButton("取消", null)
+                  .setPositiveButton(
+                      sealed ? "停止加密" : "启用加密",
+                      (dialog, which) -> {
+                        d.dismiss();
+                        a.io.execute(
+                            () -> {
+                              try {
+                                if (!sealed) Vault.master(true);
+                                a.runOnUiThread(
+                                    () -> {
+                                      if (a.isDestroyed() || a.cam.recording() || a.cam.detecting())
+                                        return;
+                                      a.prefs.edit().putBoolean("vault", !sealed).apply();
+                                      a.update();
+                                      a.toast(sealed ? "新文件不再加密" : "新文件将使用本机密钥加密");
+                                    });
+                              } catch (Exception error) {
+                                a.runOnUiThread(() -> a.toast("本机密钥不可用，未开启加密"));
+                              }
+                            });
+                      })
+                  .show();
+            }),
+        W,
+        46);
+    a.gap(content, 8);
+    option(
+        a,
+        content,
+        "离线人形侦测",
+        "开启后点取景页「人形」。连续两次识别后记录一次，持续在场不重复提醒。关闭时使用移动侦测。",
+        "people",
+        p.getBoolean("people", false),
+        a.cam::detectorChanged);
     option(
         a,
         content,
         "录像收音",
-        "用于前台本机录像，对讲和持续录像另有设置",
+        "仅用于前台本机录像。网页收音需单独允许，持续录像始终静音。",
         "audio",
         p.getBoolean("audio", false)
             && a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -207,7 +266,8 @@ final class Panels {
                 new android.app.AlertDialog.Builder(a)
                     .setTitle("允许下次分享进行对讲？")
                     .setMessage(
-                        "仅一名已配对的浏览器用户可主动加入，届时手机麦克风会开启，浏览器按住说话可回传语音。对讲不会保存，允许对讲时本机录像将静音。停止分享后授权失效。")
+                        "仅一名已配对的浏览器用户可加入对讲或开启 WebRTC"
+                            + " 实时收音。届时手机麦克风会开启。对讲模式下网页按住说话可回传语音。对讲不会保存，允许对讲时本机录像将静音。停止分享后授权失效。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton(
                         "允许本次",
@@ -244,17 +304,24 @@ final class Panels {
     option(
         a, content, "节省流量", "降低 JPEG 质量，限制在每秒约 4 帧", "eco", p.getBoolean("eco", false), () -> {});
     a.gap(content, 16);
-    a.put(content, a.text("移动侦测", 13, MINT, true), W, H);
+    a.put(content, a.text("侦测设置", 13, MINT, true), W, H);
     a.gap(content, 6);
     option(
         a,
         content,
         "智能过滤",
-        "分析相邻区域和连续移动，过滤画面噪点与短暂闪烁。关闭后使用全局变化比例。",
+        "仅用于移动模式。分析相邻区域和连续移动，过滤画面噪点与短暂闪烁。关闭后使用全局变化比例。",
         "smart",
         p.getBoolean("smart", true),
         () -> {});
-    option(a, content, "只检测中心区域", "忽略画面边缘的变化", "center", p.getBoolean("center", false), () -> {});
+    option(
+        a,
+        content,
+        "只检测中心区域",
+        "忽略画面边缘的变化",
+        "center",
+        p.getBoolean("center", false),
+        a.cam::detectorChanged);
     a.gap(content, 8);
     a.put(content, a.text("触发灵敏度", 15, TEXT, true), W, H);
     a.gap(content, 12);

@@ -31,25 +31,31 @@ final class Library {
   static boolean valid(File f) {
     return f.isFile()
         && f.length() > 0
-        && (f.getName().matches("(video|photo|motion)_[0-9]+\\.(jpg|mp4)")
+        && (f.getName().matches("(video|photo|motion|person)_[0-9]+\\.(jpg|mp4|lci|lcv)")
             || LoopStore.segment(f)
             || LoopStore.protectedClip(f)
             || LoopStore.pending(f));
   }
 
   static boolean video(File f) {
-    return f.getName().endsWith(".mp4");
+    return f.getName().endsWith(".mp4") || f.getName().endsWith(".lcv");
   }
 
   static boolean event(File f) {
-    return f.getName().startsWith("motion_");
+    return f.getName().startsWith("motion_") || f.getName().startsWith("person_");
   }
 
   static String type(File f) {
+    if (Vault.sealed(f) && f.length() <= 104) return "未完成加密文件";
+    return (Vault.sealed(f) ? "加密 · " : "") + kind(f);
+  }
+
+  private static String kind(File f) {
     if (LoopStore.pending(f)) return "未完成片段";
     if (LoopStore.segment(f)) return "循环录像";
     if (LoopStore.protectedClip(f)) return "已保护录像";
-    return (event(f) ? "移动" : "") + (video(f) ? "录像" : "照片");
+    return (f.getName().startsWith("person_") ? "人形" : event(f) ? "移动" : "")
+        + (video(f) ? "录像" : "照片");
   }
 
   static String stamp(File f) {
@@ -85,7 +91,22 @@ final class Library {
   }
 
   static void archive(MainActivity a, FrameLayout root) {
-    LinearLayout l = section(a, root, "本机回看");
+    root.removeAllViews();
+    LinearLayout l = a.stack(false), heading = a.stack(true);
+    a.pad(l, 19, 10);
+    root.addView(l);
+    a.flex(heading, a.text("本机回看", 26, TEXT, true));
+    LinearLayout timeline =
+        a.button(
+            "事件时间轴",
+            null,
+            SOFT,
+            MINT,
+            () -> a.startActivity(new Intent(a, TimelineActivity.class)));
+    a.pad(timeline, 12, 0);
+    a.put(heading, timeline, H, 42);
+    a.put(l, heading, W, H);
+    a.gap(l, 7);
     TextView info = a.label("正在读取本机记录…");
     a.put(l, info, W, H);
     a.gap(l, 20);
@@ -102,6 +123,7 @@ final class Library {
                   .listFiles(
                       file ->
                           valid(file)
+                              && !CaptureOutput.active(file)
                               && !file.equals(pending)
                               && !file.equals(RecordingService.writing));
           File[] all = found == null ? new File[0] : found;
@@ -119,7 +141,7 @@ final class Library {
                   void select(int filter) {
                     controls.removeAllViews();
                     body.removeAllViews();
-                    String[] names = {"全部", "移动", "照片", "录像", "循环"};
+                    String[] names = {"全部", "事件", "照片", "录像", "循环"};
                     for (int i = 0; i < names.length; i++) {
                       int n = i;
                       boolean selected = i == filter;
@@ -179,7 +201,12 @@ final class Library {
                             thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
                             thumb.setBackground(a.box(SOFT, 11));
                             thumb.setClipToOutline(true);
-                            a.put(row, thumb, 82, 72);
+                            if (Vault.sealed(f)) {
+                              FrameLayout pad = new FrameLayout(a);
+                              pad.setBackground(a.box(0xff18312d, 14));
+                              a.layer(pad, a.icon(LOCK, MINT), 29, 29, Gravity.CENTER, 0);
+                              a.put(row, pad, 82, 72);
+                            } else a.put(row, thumb, 82, 72);
                             a.gap(row, 14);
                             LinearLayout meta = a.stack(false);
                             a.put(meta, a.text(type(f), 16, event(f) ? MINT : TEXT, true), W, H);
@@ -219,6 +246,7 @@ final class Library {
   }
 
   private static Bitmap thumbnail(File f) {
+    if (Vault.sealed(f)) return null;
     if (!video(f)) {
       BitmapFactory.Options opt = new BitmapFactory.Options();
       opt.inSampleSize = 3;

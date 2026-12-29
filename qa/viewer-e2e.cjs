@@ -1,7 +1,7 @@
 // Isolated emulator only. The sharing sheet must be open.
 // The PIN stays in memory and is never included in screenshots, console output or traces.
 const {chromium}=require('playwright');
-const {execFileSync}=require('node:child_process');
+const {execFileSync,spawn}=require('node:child_process');
 const {createHash,X509Certificate}=require('node:crypto');
 const fs=require('node:fs'),http=require('node:http'),net=require('node:net'),tls=require('node:tls');
 const dir=process.argv[2], serial=process.env.LUMA_EMULATOR, relay=Number(process.env.LUMA_RELAY);
@@ -44,6 +44,8 @@ async function test(){
     s.on('error',()=>upstream.destroy());upstream.on('error',()=>s.destroy());
   });
   await new Promise(r=>proxy.listen(0,'127.0.0.1',r));
+  const mappings=new Map();
+  const bridges=[];
   let browser;
   try{
     step='Open the real HTTPS viewer';
@@ -51,6 +53,42 @@ async function test(){
          '--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream'],
        proxy:{server:'http://127.0.0.1:'+proxy.address().port}});
     const page=await browser.newPage({viewport:{width:1300,height:880}});
+    if(process.env.LUMA_TEST_RTC==='1'){
+      // AVD NAT cannot route a desktop browser directly to a guest host candidate.
+      // Map only this emulator's UDP port to loopback for the duration of the test.
+      await page.exposeFunction('mapGuestPort',async port=>{
+        if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid test port');
+        if(!mappings.has(port)){
+          const local=Number(process.env.LUMA_ICE_PORT)+mappings.size;
+          if(!Number.isInteger(local)||local<1024||local>65535||mappings.size>5)throw Error('Invalid relay');
+          const guest=new URL(url).hostname;
+          check(adb('emu','redir','add','udp:'+local+':'+local).includes('OK'));
+          mappings.set(port,local);
+          const child=spawn('adb',['-s',serial,'shell',
+            'toybox nc -u -l -s 10.0.2.15 -p '+local+' -w 12 -W 5 toybox nc -u -s '+guest+' -W 5 '+guest+' '+port],{stdio:'ignore'});
+          bridges.push(child);
+          await new Promise(resolve=>setTimeout(resolve,300));
+          check(child.exitCode===null);
+        }
+        return mappings.get(port);
+      });
+      await page.addInitScript(guest=>{
+        const original=RTCPeerConnection.prototype.setRemoteDescription;
+        RTCPeerConnection.prototype.setRemoteDescription=async function(answer){
+          window.testReceiver=this;
+          const lines=answer.sdp.split('\r\n');
+          for(let i=0;i<lines.length;i++){
+            if(!lines[i].startsWith('a=candidate:')) continue;
+            const parts=lines[i].split(' ');
+            if(parts[4]!==guest || parts[7]!=='host'||parts[2].toLowerCase()!=='udp')throw Error('Unexpected candidate');
+            parts[4]='127.0.0.1';
+            parts[5]=String(await window.mapGuestPort(Number(parts[5])));
+            lines[i]=parts.join(' ');
+          }
+          return original.call(this,{type:answer.type,sdp:lines.join('\r\n')});
+        };
+      },new URL(url).hostname);
+    }
     const errors=[];
     page.on('pageerror',()=>errors.push(1));
     const get=path=>page.evaluate(async p=>(await fetch(p)).status,path);
@@ -62,6 +100,8 @@ async function test(){
     check(await get('/still')===401 && await get('/live')===401);
     step='Reject unauthenticated voice';
     check(await get('/talk')===401 && await request('/talk/start')===401);
+    step='Reject unauthenticated WebRTC';
+    check(await request('/rtc/video')===401);
     step='Enter one-time code';
     await page.locator('#pin').fill(pin[1]+pin[2]);await page.locator('#connect').click();
     step='Receive live JPEGs';
@@ -73,6 +113,57 @@ async function test(){
     check(await get('/still')===200);
     const replay=await page.evaluate(async code=>(await fetch('/pair',{method:'POST',body:code,headers:{'X-LumaCam':'1'}})).status,pin[1]+pin[2]);
     check(replay===401);
+    if(process.env.LUMA_TEST_RTC==='1'){
+      const hasAudio=process.env.LUMA_TEST_TALK==='1';
+      step='Reject missing WebRTC authorization and unowned sessions';
+      const rtcRequest=(action,body='')=>page.evaluate(async ([a,b])=>
+        (await fetch('/rtc/'+a,{method:'POST',body:b,headers:{'X-LumaCam':'1','X-Luma-RTC':'0'.repeat(32)}})).status,
+        [action,body]);
+      check(await rtcRequest('keep')===409 && await rtcRequest('video','invalid')===400);
+      if(!hasAudio)check(!await page.locator('#liveSound').isVisible() && await rtcRequest('audio','invalid')===403);
+      for(const mode of (hasAudio?['video','audio']:['video'])){
+        step='WebRTC offer '+mode;
+        const response=page.waitForResponse(r=>r.url().endsWith('/rtc/'+mode));
+        await page.locator(mode==='video'?'#lowLatency':'#liveSound').click();
+        const res=await response;
+        step='WebRTC answer '+mode+' '+res.status();
+        check(res.ok());
+        step='WebRTC receive '+mode;
+        let summary=[],ready=false;
+        for(let attempt=0;attempt<70&&!ready;attempt++){
+          const state=await page.evaluate(async()=>{
+            const pc=window.testReceiver;
+            const rows=pc?Array.from((await pc.getStats()).values()).filter(x=>x.type==='inbound-rtp')
+              .map(x=>[x.kind,x.kind==='video'?x.framesDecoded:x.packetsReceived,x.frameWidth,x.frameHeight]):[];
+            return [pc?.connectionState, rows, document.querySelector('#state').textContent==='低延迟画面'];
+          });
+          const [connection,rows,shown]=state;
+          const video=rows.find(x=>x[0]==='video'),audio=rows.find(x=>x[0]==='audio');
+          ready=connection==='connected'&&!!video&&video[1]>=10&&shown&&(mode==='audio'?audio?.[1]>3:!audio);
+          summary=rows;
+          if(!ready)await new Promise(resolve=>setTimeout(resolve,200));
+        }
+        check(ready);
+        console.log('PASS WebRTC receive',mode,JSON.stringify(summary));
+        await page.screenshot({path:dir+'/rtc-'+mode+'.png'});
+        step='Check WebRTC session ownership and microphone exclusivity';
+        check(await rtcRequest('keep')===409 && await rtcRequest('end')===204);
+        if(mode==='audio')check(await request('/talk/start')===409);
+        const keep=await page.waitForResponse(r=>r.url().endsWith('/rtc/keep'),{timeout:7000});
+        check(keep.status()===204);
+        step='WebRTC exit and JPEG resume';
+        const end=page.waitForResponse(r=>r.url().endsWith('/rtc/end'));
+        if(mode==='audio'){
+          // Simulate a rejected keepalive. The direct channel must close on its own.
+          await page.route('**/rtc/keep',route=>route.fulfill({status:409}),{times:1});
+        }else await page.locator('#lowLatency').click();
+        check((await end).ok());
+        await page.waitForFunction(()=>document.querySelector('#state').textContent==='实时画面');
+        check(await page.evaluate(()=>window.testReceiver.connectionState==='closed'));
+        if(mode==='audio')check((await page.locator('#rtcNote').textContent()).includes('已切回普通画面'));
+      }
+      console.log('PASS WebRTC authorization / session isolation / close / JPEG resume');
+    }
     step='Pause, save a JPEG and resume';
     await page.locator('#pause').click();
     check(await page.locator('#state').textContent()==='已暂停');
@@ -180,6 +271,8 @@ async function test(){
     console.log('PASS HTTPS / pinned certificate / 401 before pairing / live '+dims.join('x')+' / reject replay / JPEG / pause / resume / revoke');
   }finally{
     if(browser)await browser.close();proxy.close();
+    for(const child of bridges)child.kill();
+    for(const port of mappings.values())adb('emu','redir','del','udp:'+port);
   }
 }
 test().then(()=>process.exit(0)).catch(e=>{console.error('FAIL',step,e.name);process.exit(1);});

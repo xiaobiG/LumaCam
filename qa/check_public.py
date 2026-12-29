@@ -47,6 +47,11 @@ for entry in git("ls-files", "--stage", "-z").split(b"\0"):
     elif (private_names.intersection(part.lower() for part in path.parts)
           or path.suffix.lower() in private_suffixes or path.name.startswith(".env.")):
         reasons.append("private or generated path")
+    elif str(path) == "app/src/main/assets/person.tflite":
+        # Compare against the upstream model card's LFS object ID.
+        digest = hashlib.sha256(git("cat-file", "blob", sha)).hexdigest()
+        if digest != "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb":
+            reasons.append("unexpected EfficientDet model")
     elif str(path) == "docs/viewer.png":
         # Approved blank login screen. Re-review content and metadata before changing it.
         digest = hashlib.sha256(git("cat-file", "blob", sha)).hexdigest()

@@ -147,10 +147,11 @@ window.intercom = (() => {
         if (id === version && res.status === 204) {
           label.textContent = "加入后可收听手机，按住说话时才发送你的声音";
           panel.hidden = false;
+          el("liveSound").hidden = false;
         }
       } catch { /* Video remains available without intercom. */ }
     },
-    hide() { ++version; leave(); panel.hidden = true; },
+    hide() { ++version; leave(); panel.hidden = true; el("liveSound").hidden = true; },
     leave
   };
 })();

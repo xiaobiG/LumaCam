@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0c1013"><title>镜泊 · 局域网取景</title>
-<link rel="stylesheet" href="/viewer.css"><script defer src="/voice.js"></script><script defer src="/viewer.js"></script>
+<link rel="stylesheet" href="/viewer.css"><script defer src="/voice.js"></script><script defer src="/viewer.js"></script><script defer src="/rtc.js"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="defs"><defs>
@@ -62,6 +62,10 @@
 <div class="bar controls">
 <span id="metrics">等待画面</span>
 <div><button id="pause"><svg><use href="#hold"/></svg><span>暂停</span></button><button id="capture"><svg><use href="#camera"/></svg>抓图</button><button id="mirror" aria-label="镜像" title="镜像"><svg><use href="#flip"/></svg></button><button id="expand" aria-label="全屏" title="全屏"><svg><use href="#full"/></svg></button></div>
+</div>
+<div id="rtcPanel" class="bar" hidden>
+<span id="rtcNote" role="status">WebRTC · 本地直连</span>
+<div><button id="lowLatency">低延迟视频</button><button id="liveSound" hidden>低延迟视频与收音</button></div>
 </div>
 <div id="talkPanel" class="bar" hidden>
 <span id="talkState" role="status"></span>

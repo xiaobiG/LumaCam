@@ -11,26 +11,31 @@ import java.util.regex.Pattern;
  */
 final class LoopStore {
   static final int[] LENGTHS = {15, 60, 180, 300}, COUNTS = {3, 12, 30, 60};
-  private static final Pattern SEGMENT = Pattern.compile("loop_[0-9]+\\.mp4");
+  private static final Pattern SEGMENT = Pattern.compile("loop_[0-9]+\\.(mp4|lcv)");
 
   static boolean segment(File f) {
     return SEGMENT.matcher(f.getName()).matches();
   }
 
   static boolean pending(File file) {
-    return file.getName().matches("pending_[0-9]+\\.mp4");
+    return file.getName().matches("pending_[0-9]+\\.(mp4|lcv)");
   }
 
   static boolean protectedClip(File f) {
-    return f.getName().matches("keep_[0-9]+\\.mp4");
+    return f.getName().matches("keep_[0-9]+\\.(mp4|lcv)");
   }
 
   static File allocate(File folder) throws IOException {
+    return allocate(folder, false);
+  }
+
+  static File allocate(File folder, boolean encrypted) throws IOException {
+    String ext = encrypted ? ".lcv" : ".mp4";
     long id = System.currentTimeMillis();
     while (true) {
-      File pending = new File(folder, "pending_" + id + ".mp4");
-      if (!new File(folder, "loop_" + id + ".mp4").exists()
-          && !new File(folder, "keep_" + id + ".mp4").exists()
+      File pending = new File(folder, "pending_" + id + ext);
+      if (!new File(folder, "loop_" + id + ext).exists()
+          && !new File(folder, "keep_" + id + ext).exists()
           && !pending.exists()) return pending;
       id++;
     }

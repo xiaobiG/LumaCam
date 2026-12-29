@@ -116,6 +116,72 @@ final class CameraSession {
   }
 
   private boolean automatic, ending;
+  private boolean humanEvent;
+  private CaptureOutput currentOutput;
+  private final ExecutorService inference = Executors.newSingleThreadExecutor();
+  private final AtomicBoolean recognizing = new AtomicBoolean();
+  private volatile int detectorEpoch;
+  private PersonDetector detector;
+  private PersonGate gate = new PersonGate();
+  volatile int confidence = -1;
+  private long lastHuman;
+
+  private boolean personMode() {
+    return app.prefs.getBoolean("people", false);
+  }
+
+  void detectorChanged() {
+    detectorEpoch++;
+    confidence = -1;
+    if (!inference.isShutdown())
+      inference.execute(
+          () -> {
+            gate = new PersonGate();
+            if (detector != null) {
+              detector.close();
+              detector = null;
+            }
+          });
+    if (!frames.isShutdown()) frames.execute(motion::reset);
+  }
+
+  private void detectPerson(Bitmap frame, int id, int epoch) {
+    try {
+      if (id != generation || !armed || epoch != detectorEpoch) return;
+      if (detector == null) detector = new PersonDetector(app.getApplicationContext());
+      float score = detector.score(frame, app.prefs.getBoolean("center", false));
+      if (id != generation || !armed || epoch != detectorEpoch) return;
+      confidence = Math.round(score * 100);
+      if (!gate.sample(score, app.prefs.getInt("sensitivity", 1), SystemClock.elapsedRealtime()))
+        return;
+      if (!room()) throw new IOException("Not enough space");
+      ByteArrayOutputStream data = new ByteArrayOutputStream();
+      if (!frame.compress(Bitmap.CompressFormat.JPEG, 93, data))
+        throw new IOException("Cannot encode");
+      if (id != generation || !armed || epoch != detectorEpoch) return;
+      Vault.photo(
+          Library.next(app, "person", Vault.enabled(app) ? ".lci" : ".jpg"), data.toByteArray());
+      main.execute(
+          () -> {
+            if (id != generation || !armed || epoch != detectorEpoch) return;
+            app.toast("已记录人形事件");
+            if (!recording() && video != null) record(true);
+          });
+    } catch (Exception | LinkageError e) {
+      main.execute(
+          () -> {
+            if (id != generation || epoch != detectorEpoch) return;
+            armed = false;
+            detectorChanged();
+            app.update();
+            app.toast("已暂停人形侦测，请检查模型、设备支持或剩余空间");
+          });
+    } finally {
+      frame.recycle();
+      recognizing.set(false);
+    }
+  }
+
   private volatile boolean armed;
   volatile boolean ready;
   volatile String resolution = "";
@@ -352,11 +418,11 @@ final class CameraSession {
   void arm() {
     if (!ready) return;
     armed = !armed;
-    frames.execute(motion::reset);
+    detectorChanged();
     motionLevel = 0;
     if (!armed && recordingEvent()) stopRecording();
     app.update();
-    app.toast(armed ? "移动侦测已开启，事件保存在本机" : "已停止侦测");
+    app.toast(armed ? personMode() ? "已开启离线人形侦测" : "移动侦测已开启，事件保存在本机" : "已停止侦测");
   }
 
   void photo() {
@@ -382,6 +448,7 @@ final class CameraSession {
       }
       encode(image);
       StreamServer dest = app.server;
+      if (dest != null) dest.rtc.frame(image, front);
       boolean send =
           dest != null
               && dest.pairing.count() > 0
@@ -390,7 +457,8 @@ final class CameraSession {
                       ? (app.prefs.getBoolean("eco", false) ? 250 : 110)
                       : 1400));
       boolean event = false;
-      if (armed && now - lastSample >= 150) {
+      boolean human = armed && personMode();
+      if (armed && !human && now - lastSample >= 150) {
         lastSample = now;
         ImageProxy.PlaneProxy y = image.getPlanes()[0];
         event =
@@ -407,7 +475,8 @@ final class CameraSession {
         motionLevel = app.prefs.getBoolean("smart", true) ? motion.cluster : motion.percent;
       }
       boolean shot = snapshot.getAndSet(false);
-      if (!send && !shot && !event) return;
+      boolean inspect = human && now - lastHuman >= 650 && !recognizing.get();
+      if (!send && !shot && !event && !inspect) return;
       Bitmap raw = image.toBitmap();
       Matrix matrix = new Matrix();
       matrix.postRotate(image.getImageInfo().getRotationDegrees());
@@ -415,6 +484,19 @@ final class CameraSession {
       Bitmap rotated =
           Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), matrix, true);
       if (raw != rotated) raw.recycle();
+      if (inspect && !inference.isShutdown()) {
+        Bitmap input = send || shot ? rotated.copy(Bitmap.Config.ARGB_8888, false) : rotated;
+        int epoch = detectorEpoch;
+        recognizing.set(true);
+        lastHuman = now;
+        try {
+          inference.execute(() -> detectPerson(input, id, epoch));
+        } catch (RejectedExecutionException closed) {
+          input.recycle();
+          recognizing.set(false);
+        }
+        if (input == rotated) return;
+      }
       ByteArrayOutputStream data = new ByteArrayOutputStream(65536);
       boolean encoded =
           rotated.compress(
@@ -439,10 +521,9 @@ final class CameraSession {
               });
           return;
         }
-        File f = Library.next(app, event ? "motion" : "photo", ".jpg");
-        try (FileOutputStream out = new FileOutputStream(f)) {
-          out.write(bytes);
-        }
+        File f =
+            Library.next(app, event ? "motion" : "photo", Vault.enabled(app) ? ".lci" : ".jpg");
+        Vault.photo(f, bytes);
         main.execute(
             () -> {
               if (id != generation) return;
@@ -488,20 +569,22 @@ final class CameraSession {
       return;
     }
     try {
+      boolean secure = Vault.enabled(app);
+      humanEvent = event && personMode();
       final File file =
           segment
-              ? LoopStore.allocate(Library.folder(app))
-              : Library.next(app, event ? "motion" : "video", ".mp4");
-      FileOutputOptions.Builder builder =
-          new FileOutputOptions.Builder(file)
-              .setFileSizeLimit(Math.min(2_000_000_000L, freeSpace() - 96L * 1024 * 1024));
-      if (segment) {
-        builder.setDurationLimitMillis(loopSeconds * 1000L);
-        loopNumber++;
-      }
-      FileOutputOptions options = builder.build();
+              ? LoopStore.allocate(Library.folder(app), secure)
+              : Library.next(
+                  app,
+                  humanEvent ? "person" : event ? "motion" : "video",
+                  secure ? ".lcv" : ".mp4");
+      long bytes = Math.min(2_000_000_000L, freeSpace() - 96L * 1024 * 1024);
+      CaptureOutput output =
+          new CaptureOutput(app, file, bytes, segment ? loopSeconds * 1000L : 0L);
+      currentOutput = output;
+      if (segment) loopNumber++;
       int id = generation, keep = loopKeep;
-      PendingRecording request = video.getOutput().prepareRecording(app, options);
+      PendingRecording request = output.prepare(app, video.getOutput());
       if ((app.server == null || app.server.voice() == null)
           && app.prefs.getBoolean("audio", false)
           && app.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -511,7 +594,7 @@ final class CameraSession {
       recordStart = 0;
       recordedMs = 0;
       lastProgress = SystemClock.elapsedRealtime();
-      pendingSegment = segment ? file : null;
+      pendingSegment = file;
       recording =
           request.start(
               main,
@@ -526,6 +609,8 @@ final class CameraSession {
                   if (event) handler.postDelayed(finishClip, 10_000);
                   app.update();
                 } else if (e instanceof VideoRecordEvent.Finalize finished) {
+                  boolean saved = output.finish();
+                  currentOutput = null;
                   recording = null;
                   pendingSegment = null;
                   recordStart = 0;
@@ -538,7 +623,8 @@ final class CameraSession {
                       finished.getError()
                           == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED;
                   boolean valid =
-                      (!finished.hasError() || timed || capped)
+                      saved
+                          && (!finished.hasError() || timed || capped)
                           && finished.getRecordingStats().getRecordedDurationNanos() > 0;
                   if (segment && valid) {
                     try {
@@ -565,11 +651,16 @@ final class CameraSession {
                     app.toast("录像中断，请在回看中检查文件");
                     return;
                   }
-                  app.toast(segment ? "循环录像已结束" : event ? "移动片段已保存" : "录像已保存");
+                  app.toast(
+                      segment ? "循环录像已结束" : event ? humanEvent ? "人形片段已保存" : "移动片段已保存" : "录像已保存");
                 }
               });
       app.update();
     } catch (IOException | RuntimeException e) {
+      if (currentOutput != null) {
+        currentOutput.finish();
+        currentOutput = null;
+      }
       pendingSegment = null;
       if (segment) loopActive = false;
       app.update();
@@ -603,6 +694,7 @@ final class CameraSession {
   void detach() {
     generation++;
     armed = false;
+    detectorChanged();
     ready = false;
     stopRecording();
     snapshot.set(false);
@@ -616,6 +708,7 @@ final class CameraSession {
   void destroy() {
     detach();
     releaseAvc();
+    inference.shutdown();
     frames.shutdown();
   }
 }

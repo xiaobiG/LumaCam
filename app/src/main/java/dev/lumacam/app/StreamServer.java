@@ -21,6 +21,12 @@ final class StreamServer implements Closeable {
           + " form-action 'self'; frame-ancestors 'none'; img-src 'self' blob:\r\n"
           + "Connection: close\r\n";
   final Pairing pairing;
+  final RtcLink rtc;
+
+  int viewerCount() {
+    return viewers.get() + (rtc.viewing() ? 1 : 0);
+  }
+
   private volatile Intercom voice;
 
   Intercom voice() {
@@ -33,6 +39,7 @@ final class StreamServer implements Closeable {
   }
 
   synchronized void disableVoice() {
+    rtc.cutSound();
     Intercom call = voice;
     voice = null;
     if (call != null) call.close();
@@ -57,6 +64,7 @@ final class StreamServer implements Closeable {
   private String host;
 
   StreamServer(
+      android.content.Context context,
       SSLContext tls,
       InetAddress ip,
       int port,
@@ -71,6 +79,7 @@ final class StreamServer implements Closeable {
     fingerprint = hash;
     clock = elapsed;
     pairing = new Pairing(elapsed);
+    rtc = new RtcLink(context, this);
     listener = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
     try {
       listener.setReuseAddress(true);
@@ -219,6 +228,47 @@ final class StreamServer implements Closeable {
         return;
       }
       Intercom call = voice;
+      if (path.startsWith("/rtc/")) {
+        if (!pairing.valid(token)) {
+          status(out, "401 Unauthorized");
+          return;
+        }
+        String id = headers.getOrDefault("x-luma-rtc", "");
+        String length = headers.getOrDefault("content-length", "0");
+        if (!id.matches("[0-9a-f]{32}") || !length.matches("[0-9]{1,5}")) {
+          status(out, "400 Bad Request");
+          return;
+        }
+        int n = Integer.parseInt(length);
+        if (n == 0 && path.equals("/rtc/end")) {
+          rtc.leave(token, id);
+          status(out, "204 No Content");
+        } else if (n == 0 && path.equals("/rtc/keep")) {
+          status(out, rtc.keep(token, id) ? "204 No Content" : "409 Conflict");
+        } else if (n > 0
+            && n <= RtcSignal.LIMIT
+            && (path.equals("/rtc/video") || path.equals("/rtc/audio"))) {
+          boolean listen = path.equals("/rtc/audio");
+          if (listen && call == null) {
+            status(out, "403 Forbidden");
+            return;
+          }
+          byte[] bytes = new byte[n];
+          in.readFully(bytes);
+          String offer;
+          try {
+            offer = RtcSignal.offer(bytes, listen);
+          } catch (IOException malformed) {
+            status(out, "400 Bad Request");
+            return;
+          }
+          String answer = rtc.start(token, id, listen, offer);
+          if (answer == null) status(out, "409 Conflict");
+          else
+            reply(out, "200 OK", "application/sdp", answer.getBytes(StandardCharsets.US_ASCII), "");
+        } else status(out, "400 Bad Request");
+        return;
+      }
       if (path.startsWith("/talk/")) {
         if (!pairing.valid(token)) {
           status(out, "401 Unauthorized");
@@ -245,6 +295,7 @@ final class StreamServer implements Closeable {
         return;
       }
       if (path.equals("/bye")) {
+        rtc.leave(token, null);
         if (call != null) call.leave(token);
         pairing.revoke(token);
         reply(
@@ -375,6 +426,7 @@ final class StreamServer implements Closeable {
       if (running) {
         running = false;
         pairing.close();
+        rtc.close();
         disableVoice();
         synchronized (changed) {
           last = null;

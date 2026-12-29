@@ -24,8 +24,23 @@ final class Intercom implements AutoCloseable {
     this.pairing = pairing;
   }
 
+  private boolean reserved;
+
+  synchronized boolean reserve() {
+    if (closed
+        || busy()
+        || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) return false;
+    reserved = true;
+    return true;
+  }
+
+  synchronized void unreserve() {
+    reserved = false;
+  }
+
   synchronized boolean busy() {
-    return owner != null;
+    return owner != null || reserved;
   }
 
   synchronized boolean join(String token) {
@@ -33,7 +48,7 @@ final class Intercom implements AutoCloseable {
         || !pairing.valid(token)
         || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) return false;
-    if (owner != null) return false;
+    if (busy()) return false;
     try {
       int in =
           AudioRecord.getMinBufferSize(

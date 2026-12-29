@@ -100,7 +100,7 @@ final class LocalTls {
       fingerprint.append(String.format(Locale.ROOT, "%02X", b & 255));
     Map<String, byte[]> web = new HashMap<>();
     for (String file :
-        new String[] {"index.html", "viewer.css", "viewer.js", "voice.js", "pcm.js"}) {
+        new String[] {"index.html", "viewer.css", "viewer.js", "voice.js", "pcm.js", "rtc.js"}) {
       try (InputStream in = context.getAssets().open(file);
           ByteArrayOutputStream out = new ByteArrayOutputStream()) {
         byte[] buf = new byte[8192];
@@ -110,6 +110,12 @@ final class LocalTls {
       }
     }
     return new StreamServer(
-        tls, address, 8443, fingerprint.toString(), web, android.os.SystemClock::elapsedRealtime);
+        context,
+        tls,
+        address,
+        8443,
+        fingerprint.toString(),
+        web,
+        android.os.SystemClock::elapsedRealtime);
   }
 }
