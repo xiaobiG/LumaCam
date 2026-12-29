@@ -87,14 +87,28 @@ final class StorageJobs {
   }
 
   static void check(Context context, File newest) {
+    if (!rule(context).enabled()) return;
+    maintain(context, newest, 0, null);
+  }
+
+  static void maintain(Context context, File newest, int count, Runnable onRotationFailure) {
     Context c = context.getApplicationContext();
-    if (!rule(c).enabled()) return;
+    String policy = rule(c).value();
     if (newest != null) LoopStore.hold(newest);
     submit(
         () -> {
           try {
+            if (count > 0) {
+              try {
+                LoopStore.retain(newest, count);
+              } catch (IOException | RuntimeException failed) {
+                // A user may have already protected or removed this clip.
+                if (newest.exists()) onRotationFailure.run();
+                return;
+              }
+            }
             Retention.Rule r = rule(c);
-            if (!r.enabled()) return;
+            if (!r.enabled() || !r.value().equals(policy)) return;
             try {
               execute(c, new Snapshot(c).plan(r), true);
             } catch (IOException | RuntimeException failed) {

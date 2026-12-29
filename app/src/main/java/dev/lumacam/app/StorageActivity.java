@@ -63,7 +63,7 @@ public final class StorageActivity extends Ui {
   }
 
   private String size(long n) {
-    return Formatter.formatShortFileSize(this, n);
+    return Formatter.formatShortFileSize(this, n).replace(' ', '\u00a0');
   }
 
   private static String units(int n) {

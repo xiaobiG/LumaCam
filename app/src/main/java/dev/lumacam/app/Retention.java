@@ -4,6 +4,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Deterministic planner. Building a preview never touches file contents or deletes anything. */
 final class Retention {
@@ -91,15 +92,20 @@ final class Retention {
     }
   }
 
+  private static final Pattern EVENT =
+      Pattern.compile("(motion|person)_[0-9]+\\.(jpg|mp4|lci|lcv)");
+  private static final Pattern PHOTO = Pattern.compile("photo_[0-9]+\\.(jpg|lci)");
+  private static final Pattern MANUAL = Pattern.compile("video_[0-9]+\\.(mp4|lcv)");
+
   static Kind kind(File f) {
     String s = f.getName();
     if (LoopStore.pending(f)) return Kind.INCOMPLETE;
     if (LoopStore.protectedClip(f)) return Kind.PROTECTED;
     if (LoopStore.segment(f)) return Kind.LOOP;
     if (LoopStore.continuous(f)) return Kind.CONTINUOUS;
-    if (s.matches("(motion|person)_[0-9]+\\.(jpg|mp4|lci|lcv)")) return Kind.EVENT;
-    if (s.matches("photo_[0-9]+\\.(jpg|lci)")) return Kind.PHOTO;
-    if (s.matches("video_[0-9]+\\.(mp4|lcv)")) return Kind.MANUAL;
+    if (EVENT.matcher(s).matches()) return Kind.EVENT;
+    if (PHOTO.matcher(s).matches()) return Kind.PHOTO;
+    if (MANUAL.matcher(s).matches()) return Kind.MANUAL;
     return null;
   }
 

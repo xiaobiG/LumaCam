@@ -17,7 +17,19 @@ final class CaptureTools {
     Dialog dialog = a.sheet("录像与推流", list);
     a.put(list, a.text("持续录像", 16, TEXT, true), W, H);
     a.gap(list, 7);
-    a.put(list, a.label("离开应用后继续使用当前镜头。通知栏可随时停止。静音，每 10 分钟或接近 1.9 GB 换一段，存储不足时停止。不会自动删除。"), W, H);
+    Retention.Rule policy = StorageJobs.rule(a);
+    a.put(list, a.label("离开应用后继续使用当前镜头。通知栏可随时停止。静音，每 10 分钟或接近 1.9 GB 换一段，空间不足时停止。"), W, H);
+    boolean enabled = policy.enabled() && policy.continuous;
+    a.gap(list, 7);
+    a.put(
+        list,
+        a.text(
+            enabled ? "持续录像已纳入自动清理，可在回看中保护重要片段。" : "持续录像未纳入自动清理。",
+            13,
+            enabled ? AMBER : MINT,
+            false),
+        W,
+        H);
     a.gap(list, 14);
     a.put(
         list,

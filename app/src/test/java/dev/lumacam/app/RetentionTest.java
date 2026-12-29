@@ -145,4 +145,50 @@ public class RetentionTest {
     assertThat(kind(clip)).isEqualTo(Kind.CONTINUOUS);
     assertThat(kind(LoopStore.protect(clip))).isEqualTo(Kind.PROTECTED);
   }
+
+  @Test
+  public void newViewerOrRecoveredFreeSpaceInvalidatesPreview() throws Exception {
+    File older = add("loop_1.mp4", 4);
+    add("loop_2.mp4", 1);
+    Plan preview = plan(new Rule(false, 0, 0, 512), 0);
+    assertThat(names(preview)).containsExactly("loop_1.mp4");
+    assertThat(apply(dir(), preview, NOW, GIB, () -> true).changed).isTrue();
+    LoopStore.hold(older);
+    LoopStore.hold(older);
+    LoopStore.release(older);
+    try {
+      assertThat(apply(dir(), preview, NOW, 0, () -> true).changed).isTrue();
+      assertThat(older.exists()).isTrue();
+    } finally {
+      LoopStore.release(older);
+    }
+  }
+
+  @Test
+  public void countRotationHonorsReadersAndIncompleteHeaders() throws Exception {
+    File open = add("loop_1.mp4", 7);
+    File header = temp.newFile("loop_2.lcv");
+    Files.write(header.toPath(), new byte[104]);
+    File empty = temp.newFile("loop_3.mp4");
+    File stale = add("loop_4.mp4", 6), latest = add("loop_5.mp4", 0);
+    LoopStore.hold(open);
+    try {
+      assertThat(LoopStore.retain(latest, 1)).isEqualTo(1);
+      assertThat(open.exists() && header.exists() && empty.exists() && latest.exists()).isTrue();
+      assertThat(stale.exists()).isFalse();
+    } finally {
+      LoopStore.release(open);
+    }
+  }
+
+  @Test
+  public void cancelDuringBatchStopsAtTheNextFile() throws Exception {
+    File first = add("loop_1.mp4", 8), second = add("loop_2.mp4", 5);
+    add("loop_3.mp4", 0);
+    Plan proposal = plan(new Rule(false, 1, 0, 0), GIB);
+    Outcome result = apply(dir(), proposal, NOW, GIB, first::exists);
+    assertThat(result.changed).isTrue();
+    assertThat(result.removed).isEqualTo(1);
+    assertThat(second.exists()).isTrue();
+  }
 }

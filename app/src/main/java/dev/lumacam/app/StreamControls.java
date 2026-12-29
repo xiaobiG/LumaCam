@@ -60,7 +60,11 @@ final class StreamControls {
     a.gap(l, 10);
     a.put(l, choices(a, new String[] {"3 段", "12 段", "30 段", "60 段"}, count), W, 45);
     a.gap(l, 16);
-    a.put(l, a.label("录满后，最早的循环片段会被永久删除。手动录像、移动事件和已保护的片段不会被覆盖。请在「回看」中先保护重要片段。"), W, H);
+    a.put(l, a.label("录满后，最早的未保护循环片段会被永久删除。手动录像、侦测事件和已保护片段不参与。请先在「回看」中保护重要片段。"), W, H);
+    if (StorageJobs.rule(a).enabled()) {
+      a.gap(l, 8);
+      a.put(l, a.text("自动清理已开启，片段可能在达到段数上限前被删除。", 13, AMBER, true), W, H);
+    }
     a.gap(l, 12);
     a.put(l, a.label("仅在前台运行。分段之间可能有短暂间隔，空间不足会自动停止。"), W, H);
     a.gap(l, 18);

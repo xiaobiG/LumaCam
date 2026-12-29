@@ -37,7 +37,7 @@ final class CameraSession {
 
   private AvcEncoder encoder;
   private boolean loopActive;
-  private int loopSeconds, loopKeep, loopNumber;
+  private int loopSeconds, loopKeep, loopNumber, loopSession;
 
   private final Runnable nextSegment =
       () -> {
@@ -60,6 +60,7 @@ final class CameraSession {
     loopSeconds = seconds;
     loopKeep = keep;
     loopNumber = 0;
+    loopSession++;
     loopActive = true;
     begin(false, true);
   }
@@ -630,8 +631,20 @@ final class CameraSession {
                   if (segment && valid) {
                     try {
                       File complete = LoopStore.publish(file);
-                      LoopStore.retain(complete, keep);
-                      StorageJobs.check(app, complete);
+                      int session = loopSession;
+                      StorageJobs.maintain(
+                          app,
+                          complete,
+                          keep,
+                          () ->
+                              handler.post(
+                                  () -> {
+                                    if (id != generation
+                                        || session != loopSession
+                                        || app.isDestroyed()) return;
+                                    if (loopActive) stopRecording();
+                                    app.toast("循环片段整理失败，请检查存储空间");
+                                  }));
                     } catch (IOException | SecurityException failure) {
                       loopActive = false;
                       if (!app.isDestroyed()) {
