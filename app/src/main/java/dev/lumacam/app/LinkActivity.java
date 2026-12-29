@@ -50,6 +50,17 @@ public final class LinkActivity extends Ui {
     pad(status, 10, 16);
     put(layout, status, W, H);
     root.addView(layout);
+    String candidate = getIntent().getStringExtra("nearby");
+    if (candidate != null) {
+      scanning = false;
+      try {
+        verify(candidate);
+      } catch (Exception invalid) {
+        toast("设备信息无效，请重新搜索");
+        finish();
+      }
+      return;
+    }
     PreviewView preview = new PreviewView(this);
     preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
     layer(area, preview, W, W, Gravity.CENTER, 0);
@@ -113,9 +124,48 @@ public final class LinkActivity extends Ui {
     }
   }
 
+  private void verify(String payload) throws Exception {
+    PinnedViewer target = new PinnedViewer(payload);
+    String fp = payload.substring(payload.lastIndexOf('#') + 1);
+    LinearLayout check = stack(false);
+    pad(check, 20, 20);
+    put(check, icon(SHIELD, MINT), 36, 36);
+    gap(check, 15);
+    put(check, text("核对两台手机", 22, TEXT, true), W, H);
+    gap(check, 8);
+    put(check, label("在取景手机的分享面板查看「核对标识」。只在两边的四组字符完全一致时继续。"), W, H);
+    gap(check, 18);
+    TextView digest = text(LanPeer.check(fp), 19, MINT, true);
+    digest.setGravity(Gravity.CENTER);
+    digest.setTypeface(Typeface.MONOSPACE);
+    digest.setBackground(box(INK, 14));
+    pad(digest, 4, 15);
+    put(check, digest, W, H);
+    gap(check, 9);
+    put(check, label("连接地址  " + target.host), W, H);
+    TextView full = label("查看完整 SHA-256 指纹");
+    full.setTextColor(MINT);
+    full.setMinimumHeight(dp(48));
+    tap(
+        full,
+        0,
+        10,
+        () -> {
+          full.setTypeface(Typeface.MONOSPACE);
+          full.setText(getString(R.string.fingerprint, fp.substring(0, 32), fp.substring(32)));
+        });
+    put(check, full, W, H);
+    gap(check, 12);
+    put(check, button("标识一致，继续", CHECK, MINT, DARK, () -> enter(target)), W, fontHeight(52));
+    gap(check, 9);
+    put(check, button("返回设备", null, SOFT, TEXT, this::finish), W, fontHeight(48));
+    layer(area, scroll(check), W, H, Gravity.CENTER, 0);
+    status.setText("附近设备尚未验证。标识不一致时请勿输入配对码。");
+  }
+
   private void enter(PinnedViewer found) {
     viewer = found;
-    provider.unbindAll();
+    if (provider != null) provider.unbindAll();
     area.removeAllViews();
     picture = new ImageView(this);
     picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -131,6 +181,17 @@ public final class LinkActivity extends Ui {
     pin.setFilters(new InputFilter[] {new InputFilter.LengthFilter(8)});
     pin.setBackground(box(INK, 13));
     pin.setSaveEnabled(false);
+    pin.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    pin.setSingleLine(true);
+    pin.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+    pin.setOnEditorActionListener(
+        (v, action, event) -> {
+          if (action == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
+            connect();
+            return true;
+          }
+          return false;
+        });
     pin.setGravity(Gravity.CENTER);
     pin.setTextSize(23);
     pin.setLetterSpacing(.24f);
@@ -174,9 +235,9 @@ public final class LinkActivity extends Ui {
             viewer.watch(this::receive);
             ended("分享已结束");
           } catch (SSLException e) {
-            ended("无法验证设备证书。请返回并重新扫码。");
+            ended("无法验证设备证书。请返回并重新核对设备。");
           } catch (Exception e) {
-            ended("连接已中断，请检查分享状态后重新扫码。");
+            ended("连接已中断，请检查分享状态后重新连接。");
           }
         });
   }

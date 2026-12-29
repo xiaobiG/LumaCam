@@ -289,100 +289,8 @@ final class Library {
   }
 
   static void devices(MainActivity a, FrameLayout root) {
-    LinearLayout l = section(a, root, "我的设备");
-    boolean small = a.getResources().getConfiguration().screenHeightDp < 550;
-    if (!small) {
-      a.put(l, a.label("连接镜泊或局域网摄像头，最多同时观看 4 路。"), W, H);
-      a.gap(l, 16);
-    }
-    Set<String> entries = new TreeSet<>(a.prefs.getStringSet("devices", Collections.emptySet()));
-    LinearLayout actions = a.stack(true);
-    LinearLayout wall =
-        a.button(
-            "多路预览",
-            WallActivity.WALL,
-            SOFT,
-            TEXT,
-            () -> {
-              if (entries.size() < 2) {
-                a.toast("请先添加至少两台 RTSP 设备");
-                return;
-              }
-              WallActivity.select(a, entries);
-            });
-    LinearLayout discover =
-        a.button(
-            "ONVIF 接入",
-            SIGNAL,
-            SOFT,
-            TEXT,
-            () -> a.startActivity(new Intent(a, OnvifActivity.class)));
-    a.pad(wall, 3, 0);
-    a.pad(discover, 3, 0);
-    actions.addView(wall, new LinearLayout.LayoutParams(0, -1, 1));
-    a.gap(actions, 9);
-    actions.addView(discover, new LinearLayout.LayoutParams(0, -1, 1));
-    a.put(l, actions, W, 48);
-    a.gap(l, small ? 6 : 14);
-    if (entries.isEmpty()) {
-      if (small) a.flex(l, a.label("还没有设备"));
-      else empty(a, l, MONITOR, "添加第一台设备", "先在另一台手机的取景页开启局域网分享，\n然后在这里扫码。");
-    } else {
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout rows = a.stack(false);
-      scroll.addView(rows);
-      a.flex(l, scroll);
-      for (String s : entries) {
-        try {
-          JSONObject data = new JSONObject(s);
-          String name = data.getString("name"), url = data.getString("url");
-          LinearLayout row = a.stack(true);
-          a.pad(row, 15, 16);
-          a.put(row, a.icon(MONITOR, MINT), 27, 27);
-          a.gap(row, 14);
-          LinearLayout t = a.stack(false);
-          a.put(t, a.text(name, 16, TEXT, true), W, H);
-          a.gap(t, 4);
-          a.put(t, a.label(URI.create(url).getRawAuthority() + "   ·   RTSP"), W, H);
-          a.flex(row, t);
-          a.put(row, a.tool(TUNE, "编辑设备", () -> edit(a, root, entries, s, name, url)), 44, 44);
-          a.tap(
-              row,
-              CARD,
-              17,
-              () ->
-                  a.startActivity(
-                      new Intent(a, PlayerActivity.class)
-                          .putExtra("url", url)
-                          .putExtra("name", name)));
-          a.put(rows, row, W, H);
-          a.gap(rows, 9);
-        } catch (Exception ignored) {
-        }
-      }
-    }
-    a.gap(l, small ? 4 : 10);
-    LinearLayout bottom = a.stack(small);
-    LinearLayout scan =
-        a.button(
-            "扫码连接镜泊",
-            SCAN,
-            MINT,
-            DARK,
-            () -> a.requestCamera(() -> a.startActivity(new Intent(a, LinkActivity.class))));
-    LinearLayout manual =
-        a.button("添加 RTSP 设备", PLUS, CARD, TEXT, () -> edit(a, root, entries, null, "", ""));
-    if (small) {
-      bottom.addView(scan, new LinearLayout.LayoutParams(0, -1, 1));
-      a.gap(bottom, 10);
-      bottom.addView(manual, new LinearLayout.LayoutParams(0, -1, 1));
-    } else {
-      a.put(bottom, scan, W, 52);
-      a.gap(bottom, 10);
-      a.put(bottom, manual, W, 52);
-    }
-    a.put(l, bottom, W, small ? 46 : H);
-    if (!small) a.gap(l, 8);
+    a.stopSearch();
+    new DevicePanel(a, root).show();
   }
 
   static boolean duplicate(Set<String> items, String old, URI target) {
@@ -396,7 +304,7 @@ final class Library {
     return false;
   }
 
-  private static void edit(
+  static void edit(
       MainActivity a, FrameLayout root, Set<String> items, String old, String name, String url) {
     LinearLayout l = a.stack(false);
     Dialog d = a.sheet(old == null ? "添加摄像头" : "编辑摄像头", l);

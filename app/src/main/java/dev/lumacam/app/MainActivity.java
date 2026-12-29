@@ -26,6 +26,16 @@ public final class MainActivity extends Ui {
   private final DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm:ss");
   SharedPreferences prefs;
   volatile StreamServer server;
+  Nearby.Beacon beacon;
+  Nearby.Search search;
+
+  void stopSearch() {
+    if (search != null) {
+      search.close();
+      search = null;
+    }
+  }
+
   boolean allowVoice;
   CameraSession cam;
   volatile RtspServer rtsp;
@@ -53,6 +63,7 @@ public final class MainActivity extends Ui {
       new Runnable() {
         public void run() {
           if (!started) return;
+          if (search != null) search.checkNetwork();
           if (wasRecording != RecordingService.active()) {
             wasRecording = RecordingService.active();
             if (page == 0 || page == 2) render();
@@ -127,6 +138,7 @@ public final class MainActivity extends Ui {
   @Override
   protected void onStop() {
     started = false;
+    stopSearch();
     allowVoice = false;
     activeUi = false;
     ui.removeCallbacks(tick);
@@ -184,6 +196,7 @@ public final class MainActivity extends Ui {
   }
 
   private void render() {
+    stopSearch();
     activeUi = false;
     servicePage = false;
     root.removeAllViews();
@@ -850,6 +863,10 @@ public final class MainActivity extends Ui {
   }
 
   void stopShare() {
+    if (beacon != null) {
+      beacon.close();
+      beacon = null;
+    }
     ++shareRequest;
     opening = false;
     if (sharing != null) {

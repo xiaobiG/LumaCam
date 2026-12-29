@@ -38,7 +38,72 @@ final class Panels {
           44);
       a.gap(content, 10);
     }
-    TextView help = a.label("同一 Wi-Fi 下，在另一台镜泊的「设备」页扫码，或用浏览器打开下方网址。");
+    LinearLayout nearby = a.panel(12);
+    nearby.setBackground(a.wash(0xff163a37, 0xff17292e, 17));
+    a.put(content, nearby, W, H);
+    a.gap(content, 12);
+    Runnable update =
+        new Runnable() {
+          @Override
+          public void run() {
+            nearby.removeAllViews();
+            Nearby.Beacon beacon = a.beacon;
+            if (beacon != null && beacon.active()) {
+              a.put(
+                  nearby,
+                  a.caption(beacon.visible ? "附近可见  ·  " + beacon.name : "正在开启附近发现…", MINT),
+                  W,
+                  H);
+              a.gap(nearby, 6);
+              TextView code = a.text(LanPeer.check(server.fingerprint), 18, TEXT, true);
+              code.setTypeface(Typeface.MONOSPACE);
+              a.put(nearby, a.label("核对标识"), W, H);
+              a.put(nearby, code, W, H);
+              a.gap(nearby, 8);
+              a.put(
+                  nearby,
+                  a.button(
+                      "停止附近发现",
+                      null,
+                      SOFT,
+                      TEXT,
+                      () -> {
+                        beacon.close();
+                        a.beacon = null;
+                        run();
+                      }),
+                  W,
+                  48);
+            } else {
+              a.put(
+                  nearby,
+                  a.label(
+                      beacon == null
+                          ? "同一网络中的镜泊可找到本机。仅本次分享有效，会公布临时名称和公开证书指纹。"
+                          : "附近发现不可用，可重试或使用下方二维码。"),
+                  W,
+                  H);
+              a.gap(nearby, 8);
+              a.put(
+                  nearby,
+                  a.button(
+                      "允许附近发现",
+                      SIGNAL,
+                      SOFT,
+                      MINT,
+                      () -> {
+                        if (a.server != server) return;
+                        a.beacon = new Nearby(a).new Beacon();
+                        a.beacon.start(server, null);
+                        run();
+                      }),
+                  W,
+                  48);
+            }
+          }
+        };
+    update.run();
+    TextView help = a.label("另一台手机也可在「设备」页扫码，或用浏览器打开下方网址。");
     a.put(content, help, W, H);
     a.gap(content, 12);
     try {
@@ -102,9 +167,17 @@ final class Panels {
     a.put(content, info, W, H);
     Runnable timer =
         new Runnable() {
+          private String last;
+
           @Override
           public void run() {
             if (!d.isShowing() || a.server != server) return;
+            String state =
+                a.beacon == null ? "off" : a.beacon.name + a.beacon.visible + a.beacon.active();
+            if (!state.equals(last)) {
+              update.run();
+              last = state;
+            }
             String raw = server.pairing.code();
             if (raw.length() == 8)
               code.setText(a.getString(R.string.pin, raw.substring(0, 4), raw.substring(4)));
