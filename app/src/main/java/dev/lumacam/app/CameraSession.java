@@ -626,10 +626,12 @@ final class CameraSession {
                       saved
                           && (!finished.hasError() || timed || capped)
                           && finished.getRecordingStats().getRecordedDurationNanos() > 0;
+                  if (valid && !segment) StorageJobs.check(app);
                   if (segment && valid) {
                     try {
                       File complete = LoopStore.publish(file);
                       LoopStore.retain(complete, keep);
+                      StorageJobs.check(app, complete);
                     } catch (IOException | SecurityException failure) {
                       loopActive = false;
                       if (!app.isDestroyed()) {

@@ -32,6 +32,7 @@ final class Library {
     return f.isFile()
         && f.length() > 0
         && (f.getName().matches("(video|photo|motion|person)_[0-9]+\\.(jpg|mp4|lci|lcv)")
+            || LoopStore.continuous(f)
             || LoopStore.segment(f)
             || LoopStore.protectedClip(f)
             || LoopStore.pending(f));
@@ -53,6 +54,7 @@ final class Library {
   private static String kind(File f) {
     if (LoopStore.pending(f)) return "未完成片段";
     if (LoopStore.segment(f)) return "循环录像";
+    if (LoopStore.continuous(f)) return "持续录像";
     if (LoopStore.protectedClip(f)) return "已保护录像";
     return (f.getName().startsWith("person_") ? "人形" : event(f) ? "移动" : "")
         + (video(f) ? "录像" : "照片");
@@ -96,6 +98,11 @@ final class Library {
     a.pad(l, 19, 10);
     root.addView(l);
     a.flex(heading, a.text("本机回看", 26, TEXT, true));
+    a.put(
+        heading,
+        a.tool(DISK, "存储空间", () -> a.startActivity(new Intent(a, StorageActivity.class))),
+        48,
+        48);
     LinearLayout timeline =
         a.button(
             "事件时间轴",

@@ -86,6 +86,7 @@ public final class MainActivity extends Ui {
     super.onCreate(saved);
     prefs = getSharedPreferences("local", MODE_PRIVATE);
     cam = new CameraSession(this);
+    if (saved == null) StorageJobs.check(this);
     if (saved != null) page = saved.getInt("page");
     getOnBackPressedDispatcher()
         .addCallback(

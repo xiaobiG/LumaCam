@@ -16,15 +16,27 @@ import androidx.core.graphics.PathParser;
 import androidx.core.view.*;
 
 abstract class Ui extends ComponentActivity {
-  static final int INK = 0xff0c1013,
-      CARD = 0xff171d21,
-      SOFT = 0xff232b30,
-      LINE = 0xff293237,
+  static final int INK = 0xff0a1015,
+      CARD = 0xff141e25,
+      SOFT = 0xff202e37,
+      LINE = 0xff283842,
       TEXT = 0xfff1f7f4,
-      DIM = 0xff9baaad,
-      MINT = 0xff8df1ce,
+      DIM = 0xffa2b3bb,
+      MINT = 0xff7df0c7,
       DARK = 0xff09241e,
       RED = 0xffff8178;
+  static final int JADE = 0xff153b35, SKY = 0xff85c5ff, AMBER = 0xffffc47d, LILAC = 0xffb4a9ff;
+  static final String DISK =
+      "M3 5C3 1 21 1 21 5C21 9 3 9 3 5ZM3 5V19C3 23 21 23 21 19V5M3 12C3 16 21 16 21 12";
+  static final String HISTORY = "M3 11A9 9 0 1 1 5 18M3 5V11H9M12 7V12L15 14";
+  static final String REFRESH =
+      "M3 10A9 9 0 0 1 19 6L21 9M21 3V9H15M21 14A9 9 0 0 1 5 18L3 15M3 21V15H9";
+  static final String CHECK = "M4 12L9 17L20 6";
+  static final String PHONE = "M8 2H16Q19 2 19 5V19Q19 22 16 22H8Q5 22 5 19V5Q5 2 8 2ZM11 18H13";
+  static final String SHIELD = "M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 9";
+  static final String PHOTO =
+      "M5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 5 3ZM3 16L9 10L14 15L17 12L21 16M16 7A1 1"
+          + " 0 1 1 14 7A1 1 0 1 1 16 7";
   static final int W = MATCH_PARENT, H = WRAP_CONTENT;
   static final String LENS =
       "M8 3H5Q3 3 3 5V8M16 3H19Q21 3 21 5V8M3 16V19Q3 21 5 21H8M21 16V19Q21 21 19 21H16M16.5 12A4.5"
@@ -66,7 +78,9 @@ abstract class Ui extends ComponentActivity {
     super.onCreate(saved);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     root = new FrameLayout(this);
-    root.setBackgroundColor(INK);
+    root.setBackground(
+        new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff101b22, INK, INK}));
     setContentView(root);
     ViewCompat.setOnApplyWindowInsetsListener(
         root,
@@ -126,6 +140,7 @@ abstract class Ui extends ComponentActivity {
     t.setTextSize(sp);
     t.setTextColor(tint);
     t.setIncludeFontPadding(false);
+    if (sp >= 22) t.setLetterSpacing(-.018f);
     t.setGravity(Gravity.CENTER_VERTICAL);
     if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL), Typeface.BOLD);
     return t;
@@ -141,6 +156,7 @@ abstract class Ui extends ComponentActivity {
     GradientDrawable b = new GradientDrawable();
     b.setColor(color);
     b.setCornerRadius(dp(radius));
+    if (color == CARD || color == SOFT) b.setStroke(Math.max(1, dp(.65f)), 0x13dcf4ff);
     return b;
   }
 
@@ -149,6 +165,7 @@ abstract class Ui extends ComponentActivity {
         new RippleDrawable(
             ColorStateList.valueOf(0x30ffffff), box(color, radius), box(0xffffffff, radius)));
     v.setOnClickListener(ignored -> action.run());
+    v.setDefaultFocusHighlightEnabled(true);
     v.setFocusable(true);
   }
 
@@ -209,9 +226,92 @@ abstract class Ui extends ComponentActivity {
       gap(b, 9);
     }
     put(b, text(name, 15, color, true), H, H);
-    tap(b, bg, 17, run);
+    tap(b, bg, 16, run);
     b.setContentDescription(name);
     return b;
+  }
+
+  int widthDp() {
+    return getResources().getConfiguration().screenWidthDp;
+  }
+
+  int heightDp() {
+    return getResources().getConfiguration().screenHeightDp;
+  }
+
+  boolean split() {
+    return widthDp() >= 760 || widthDp() >= 640 && heightDp() < 510;
+  }
+
+  int edge() {
+    return widthDp() >= 820 ? 28 : widthDp() < 360 ? 14 : 20;
+  }
+
+  int fontHeight(int nominal) {
+    return nominal + Math.round(20 * Math.max(0, getResources().getConfiguration().fontScale - 1));
+  }
+
+  TextView heading(String title) {
+    TextView t = text(title, heightDp() < 480 ? 22 : 27, TEXT, true);
+    androidx.core.view.ViewCompat.setAccessibilityHeading(t, true);
+    return t;
+  }
+
+  TextView caption(String title, int tint) {
+    TextView t = text(title, 12, tint, true);
+    t.setLetterSpacing(.04f);
+    return t;
+  }
+
+  TextView badge(String title, int tint, int background) {
+    TextView t = text(title, 12, tint, true);
+    pad(t, 10, 5);
+    t.setGravity(Gravity.CENTER);
+    t.setBackground(box(background, 20));
+    return t;
+  }
+
+  LinearLayout headingBar(String title, Runnable back) {
+    LinearLayout row = stack(true);
+    if (back != null) {
+      put(row, tool(BACK, "返回", back), 48, 48);
+      gap(row, 9);
+    }
+    flex(row, heading(title));
+    return row;
+  }
+
+  LinearLayout panel(int inset) {
+    LinearLayout l = stack(false);
+    pad(l, inset, inset);
+    l.setBackground(box(CARD, 21));
+    return l;
+  }
+
+  void line(LinearLayout parent) {
+    View v = new View(this);
+    v.setBackgroundColor(LINE);
+    parent.addView(v, new LinearLayout.LayoutParams(W, Math.max(1, dp(.6f))));
+  }
+
+  void equal(LinearLayout row, View child, int h) {
+    row.addView(child, new LinearLayout.LayoutParams(0, size(h), 1));
+  }
+
+  ScrollView scroll(LinearLayout body) {
+    ScrollView scroll = new ScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
+    scroll.setClipToPadding(false);
+    scroll.addView(body);
+    return scroll;
+  }
+
+  GradientDrawable wash(int start, int end, int radius) {
+    GradientDrawable bg =
+        new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {start, end});
+    bg.setCornerRadius(dp(radius));
+    bg.setStroke(Math.max(1, dp(.7f)), 0x24bbf4fa);
+    return bg;
   }
 
   void toast(String s) {
@@ -231,7 +331,7 @@ abstract class Ui extends ComponentActivity {
     put(box, header, W, H);
     gap(box, 15);
     put(box, content, W, H);
-    ScrollView scroll = new ScrollView(this);
+    androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(this);
     scroll.addView(box);
     win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     win.setGravity(Gravity.CENTER);
@@ -240,7 +340,7 @@ abstract class Ui extends ComponentActivity {
     win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     d.setContentView(scroll);
     d.setCanceledOnTouchOutside(true);
-    win.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), dp(450)), H);
+    win.setLayout(Math.min(dp(widthDp() - 28), dp(490)), H);
     return d;
   }
 }

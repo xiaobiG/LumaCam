@@ -20,7 +20,7 @@ public final class PlayerActivity extends Ui {
   private PlayerView output;
   private TextView status;
   private long position;
-  private File local;
+  private File local, held;
   private String address;
   private Dialog prompt;
   private final androidx.activity.result.ActivityResultLauncher<Intent> save =
@@ -34,6 +34,7 @@ public final class PlayerActivity extends Ui {
                 || !Vault.sealed(local)
                 || !"content".equals(target.getScheme())) return;
             File original = local;
+            LoopStore.hold(original);
             new Thread(
                     () -> {
                       try (VaultFile reader = Vault.open(original);
@@ -51,6 +52,8 @@ public final class PlayerActivity extends Ui {
                       } catch (Exception failure) {
                         runOnUiThread(() -> toast("导出未完成，请检查目标文件与剩余空间"));
                         return;
+                      } finally {
+                        LoopStore.release(original);
                       }
                       runOnUiThread(() -> toast("已导出明文副本"));
                     },
@@ -64,11 +67,15 @@ public final class PlayerActivity extends Ui {
     String file = getIntent().getStringExtra("file");
     address = getIntent().getStringExtra("url");
     if (file != null) {
-      local = new File(Library.folder(this), file);
-      if (Vault.sealed(local)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-      if (!Library.valid(local) || !local.getName().equals(file)) {
-        finish();
-        return;
+      synchronized (LoopStore.class) {
+        local = new File(Library.folder(this), file);
+        if (Vault.sealed(local)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (!Library.valid(local) || !local.getName().equals(file)) {
+          finish();
+          return;
+        }
+        held = local;
+        LoopStore.hold(held);
       }
     } else if (address == null || !"rtsp".equalsIgnoreCase(Uri.parse(address).getScheme())) {
       finish();
@@ -95,7 +102,7 @@ public final class PlayerActivity extends Ui {
           46,
           46);
     } else {
-      if (LoopStore.segment(local)) {
+      if (LoopStore.segment(local) || LoopStore.continuous(local)) {
         put(
             bar,
             tool(
@@ -105,7 +112,7 @@ public final class PlayerActivity extends Ui {
                   try {
                     local = LoopStore.protect(local);
                     getIntent().putExtra("file", local.getName());
-                    toast("已保护，不会被循环录像覆盖");
+                    toast("已保护，不参与轮换和自动清理");
                     recreate();
                   } catch (java.io.IOException e) {
                     toast("保护失败，文件可能已变动");
@@ -265,6 +272,12 @@ public final class PlayerActivity extends Ui {
     output.setPlayer(null);
     player.release();
     player = null;
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (held != null) LoopStore.release(held);
+    super.onDestroy();
   }
 
   @Override

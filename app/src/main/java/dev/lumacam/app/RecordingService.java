@@ -197,7 +197,7 @@ public final class RecordingService extends Service implements LifecycleOwner {
       return;
     }
     try {
-      File file = Library.next(this, "video", Vault.enabled(this) ? ".lcv" : ".mp4");
+      File file = LoopStore.allocate(Library.folder(this), Vault.enabled(this), true);
       if (file.exists()) {
         end("文件名冲突，已停止录像");
         return;
@@ -231,15 +231,25 @@ public final class RecordingService extends Service implements LifecycleOwner {
                       return;
                     }
                     if (file.equals(writing)) writing = null;
-                    if (stopping) {
-                      finishService();
-                      return;
-                    }
                     boolean limit =
                         finish.getError() == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED
                             || finish.getError()
                                 == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED;
-                    if (limit && duration > 0 && file.length() > 0) {
+                    boolean complete =
+                        (!finish.hasError() || limit) && duration > 0 && file.length() > 0;
+                    if (complete) {
+                      try {
+                        StorageJobs.check(this, LoopStore.publish(file));
+                      } catch (java.io.IOException | SecurityException failed) {
+                        complete = false;
+                      }
+                    }
+                    if (stopping) {
+                      if (!complete && error == null) error = "持续录像未完成，请检查回看";
+                      finishService();
+                      return;
+                    }
+                    if (limit && complete) {
                       completed = elapsedMs;
                       handler.post(this::record);
                     } else end("持续录像中断，请检查相机和可用空间");
