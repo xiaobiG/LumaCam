@@ -426,15 +426,15 @@ final class StreamServer implements Closeable {
       if (running) {
         running = false;
         pairing.close();
+        try {
+          listener.close();
+        } catch (IOException ignored) {
+        }
         rtc.close();
         disableVoice();
         synchronized (changed) {
           last = null;
           changed.notifyAll();
-        }
-        try {
-          listener.close();
-        } catch (IOException ignored) {
         }
         workers.shutdownNow();
         // TLS close_notify may block on a slow peer. All sessions are already

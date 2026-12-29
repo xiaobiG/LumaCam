@@ -2,8 +2,11 @@ package dev.lumacam.app;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.content.Context;
+import android.app.Instrumentation;
+import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.*;
+import android.view.View;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.zxing.BarcodeFormat;
@@ -11,13 +14,56 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import java.io.*;
 import java.net.*;
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLException;
+import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public class LocalShareTest {
+  @Test
+  public void stoppingShareRevokesSessionsBeforeRemovingItsWindow() throws Exception {
+    Instrumentation inst = InstrumentationRegistry.getInstrumentation();
+    Context c = inst.getTargetContext();
+    Assume.assumeTrue(
+        c.checkSelfPermission(android.Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED);
+    Assume.assumeFalse(StorageJobs.rule(c).enabled());
+    MainActivity main =
+        (MainActivity)
+            inst.startActivitySync(
+                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    try (StreamServer server = LocalTls.start(c, LocalTls.address(c))) {
+      String ticket = server.pairing.accept(server.pairing.code());
+      assertThat(server.pairing.valid(ticket)).isTrue();
+      AtomicBoolean detached = new AtomicBoolean(), revoked = new AtomicBoolean();
+      inst.runOnMainSync(
+          () -> {
+            main.server = server;
+            View panel = main.showShare().getWindow().getDecorView();
+            panel.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                  public void onViewAttachedToWindow(View v) {}
+
+                  public void onViewDetachedFromWindow(View v) {
+                    detached.set(true);
+                    revoked.set(
+                        !server.active() && !server.pairing.valid(ticket) && main.server == null);
+                  }
+                });
+          });
+      inst.waitForIdleSync();
+      inst.runOnMainSync(main::stopShare);
+      inst.waitForIdleSync();
+      assertThat(detached.get()).isTrue();
+      assertThat(revoked.get()).isTrue();
+    } finally {
+      inst.runOnMainSync(main::finish);
+    }
+  }
+
   @Test
   public void immediateShutdownAndRebind() throws Exception {
     Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();

@@ -243,8 +243,13 @@ async function test(){
       step='Foreground-only share';
       const next=panel().match(/text="(\d{4}) (\d{4})"/);
       check(next);
+      // A hidden status from an old login must not count as a live viewer.
+      const live=page.waitForResponse(r=>r.url().endsWith('/live')&&r.status()===200);
       await page.locator('#pin').fill(next[1]+next[2]);await page.locator('#connect').click();
-      await page.waitForFunction(()=>document.querySelector('#state').textContent==='实时画面');
+      await live;
+      await page.waitForFunction(()=>!document.querySelector('#viewer').hidden&&
+        document.querySelector('#state').textContent==='实时画面'&&
+        document.querySelector('#metrics').textContent.includes('fps'));
       if(process.env.LUMA_TEST_TALK==='1') {
         step='Explicitly rejoin after fresh pairing';
         await page.locator('#joinTalk').click();

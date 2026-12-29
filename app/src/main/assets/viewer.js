@@ -19,7 +19,7 @@ function stop(){
   ++generation; clearTimeout(timer); controller?.abort(); controller=null;
 }
 function login(error=""){
-  linked=false;stop();intercom.hide();paused=false;lastFrame=false;
+  linked=false;stop();intercom.hide();paused=false;lastFrame=false;status("等待连接");
   $('frame').width=0;$('viewer').hidden=true;$('login').hidden=false;
   $('clock').textContent="";$('metrics').textContent="等待画面";
   $('error').textContent=error;$('pin').value="";$('screen').classList.remove("max");

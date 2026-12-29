@@ -139,9 +139,9 @@ public final class MainActivity extends Ui {
   @Override
   protected void onPause() {
     // Do not keep serving while Android waits for a transition to complete.
+    if (opening || server != null) stopShare();
     stopPublisher();
     if (rtsp != null || rtspStarting) stopRtsp();
-    if (opening || server != null) stopShare();
     super.onPause();
   }
 
@@ -933,26 +933,28 @@ public final class MainActivity extends Ui {
         });
   }
 
-  private void showShare() {
-    if (server == null) return;
+  Dialog showShare() {
+    if (server == null) return null;
     sharing = Panels.share(this, server);
     sharing.show();
+    return sharing;
   }
 
   void stopShare() {
+    // Window teardown and NSD deregistration can block. Stop admitting viewers first.
+    ++shareRequest;
+    opening = false;
+    StreamServer s = server;
+    server = null;
+    if (s != null) s.close();
     if (beacon != null) {
       beacon.close();
       beacon = null;
     }
-    ++shareRequest;
-    opening = false;
     if (sharing != null) {
       sharing.dismiss();
       sharing = null;
     }
-    StreamServer s = server;
-    server = null;
-    if (s != null) s.close();
     update();
   }
 
