@@ -83,7 +83,7 @@ public final class PlayerActivity extends Ui {
     }
     LinearLayout l = stack(false), bar = stack(true);
     pad(bar, 12, 6);
-    put(bar, tool(BACK, "返回", this::finish), 46, 46);
+    put(bar, tool(BACK, "返回", this::finish), 48, 48);
     gap(bar, 6);
     flex(
         bar,
@@ -99,14 +99,14 @@ public final class PlayerActivity extends Ui {
               LOCK,
               "临时登录",
               () -> prompt = TemporaryLogin.prompt(this, URI.create(address), this::play)),
-          46,
-          46);
+          48,
+          48);
     } else {
       if (LoopStore.segment(local) || LoopStore.continuous(local)) {
         put(
             bar,
             tool(
-                LOCK,
+                SHIELD,
                 "保护片段",
                 () -> {
                   try {
@@ -118,10 +118,10 @@ public final class PlayerActivity extends Ui {
                     toast("保护失败，文件可能已变动");
                   }
                 }),
-            46,
-            46);
+            48,
+            48);
       }
-      put(bar, tool(EXPORT, "导出", this::export), 46, 46);
+      put(bar, tool(EXPORT, "导出", this::export), 48, 48);
       gap(bar, 4);
       put(
           bar,
@@ -141,8 +141,8 @@ public final class PlayerActivity extends Ui {
                             else toast("删除失败");
                           })
                       .show()),
-          46,
-          46);
+          48,
+          48);
     }
     put(l, bar, W, H);
     if (local != null && !Library.video(local)) {

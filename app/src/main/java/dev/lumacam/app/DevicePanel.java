@@ -36,7 +36,13 @@ final class DevicePanel {
     root.addView(column);
     LinearLayout top = a.headingBar("设备", null);
     a.put(
-        top, a.tool(PLUS, "添加 RTSP 设备", () -> Library.edit(a, root, saved, null, "", "")), 48, 48);
+        top,
+        a.tool(
+            "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M9 9A3 3 0 1 1 14 11L12 13V14M12 17V17.2",
+            "连接帮助",
+            this::help),
+        48,
+        48);
     a.put(column, top, W, a.fontHeight(56));
     a.gap(column, 10);
     LinearLayout connect = a.stack(false);
@@ -71,7 +77,9 @@ final class DevicePanel {
         W,
         a.fontHeight(52));
     a.gap(connect, 10);
-    LinearLayout actions = a.stack(true);
+    int pane = a.split() ? (a.widthDp() - 2 * a.edge() - 100) / 2 : a.widthDp() - 2 * a.edge();
+    boolean stacked = pane < Math.round(210 * a.getResources().getConfiguration().fontScale) + 72;
+    LinearLayout actions = a.stack(!stacked);
     LinearLayout onvif =
         a.button(
             "ONVIF 接入",
@@ -83,9 +91,15 @@ final class DevicePanel {
         a.button("添加 RTSP", PLUS, SOFT, TEXT, () -> Library.edit(a, root, saved, null, "", ""));
     a.pad(onvif, 2, 0);
     a.pad(rtsp, 2, 0);
-    a.equal(actions, onvif, a.fontHeight(52));
-    a.gap(actions, 9);
-    a.equal(actions, rtsp, a.fontHeight(52));
+    if (stacked) {
+      a.put(actions, onvif, W, a.fontHeight(50));
+      a.gap(actions, 9);
+      a.put(actions, rtsp, W, a.fontHeight(50));
+    } else {
+      a.equal(actions, onvif, a.fontHeight(52));
+      a.gap(actions, 9);
+      a.equal(actions, rtsp, a.fontHeight(52));
+    }
     a.put(connect, actions, W, H);
     a.gap(connect, 18);
 
@@ -158,6 +172,23 @@ final class DevicePanel {
       a.flex(column, a.scroll(connect));
     }
     browse();
+  }
+
+  private void help() {
+    LinearLayout notes = a.stack(false);
+    String[] titles = {"找不到另一台手机", "核对标识有差异", "连接网络摄像头"};
+    String[] details = {
+      "两台手机连接同一 Wi-Fi。在取景手机开启局域网分享和附近发现，保持取景页在前台。在这里点刷新。访客网络或路由器隔离可能阻止发现，可改用扫码。",
+      "停止配对，不要输入配对码。只信任取景手机屏幕上的标识。配对码使用一次即失效，点按取景手机上的数字可换码。",
+      "已知 RTSP 地址时直接添加。也可用 ONVIF 读取设备的媒体地址。只在可信网络连接，登录信息在播放时临时输入。"
+    };
+    for (int i = 0; i < titles.length; i++) {
+      if (i > 0) a.gap(notes, 18);
+      a.put(notes, a.text(titles[i], 16, MINT, true), W, H);
+      a.gap(notes, 6);
+      a.put(notes, a.label(details[i]), W, H);
+    }
+    a.sheet("连接帮助", notes).show();
   }
 
   private void browse() {

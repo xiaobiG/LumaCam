@@ -24,7 +24,7 @@ final class Nearby {
     cm = context.getSystemService(ConnectivityManager.class);
     network = cm.getActiveNetwork();
     address = LocalTls.address(context);
-    LinkProperties props = cm.getLinkProperties(network);
+    LinkProperties props = network == null ? null : cm.getLinkProperties(network);
     if (props != null)
       for (LinkAddress link : props.getLinkAddresses())
         if (link.getAddress().equals(address)) prefix = link.getPrefixLength();
@@ -65,6 +65,10 @@ final class Nearby {
       } catch (RuntimeException unsupported) {
         failed();
       }
+    }
+
+    boolean onOriginalNetwork() {
+      return online();
     }
 
     boolean active() {

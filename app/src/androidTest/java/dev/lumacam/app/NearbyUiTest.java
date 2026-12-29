@@ -1,12 +1,12 @@
 package dev.lumacam.app;
 
 import static com.google.common.truth.Truth.assertThat;
+import static dev.lumacam.app.TestViews.*;
 
 import android.app.Instrumentation;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
-import android.os.SystemClock;
 import android.view.*;
 import android.widget.*;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -19,32 +19,6 @@ import org.junit.Test;
 
 /** Isolated AVD. Do not log the service record, UI hierarchy, pairing code or certificate. */
 public class NearbyUiTest {
-  private static View find(View v, Predicate<View> matches) {
-    if (v == null || v.getVisibility() != View.VISIBLE) return null;
-    if (matches.test(v)) return v;
-    if (v instanceof ViewGroup g)
-      for (int i = 0; i < g.getChildCount(); i++) {
-        View r = find(g.getChildAt(i), matches);
-        if (r != null) return r;
-      }
-    return null;
-  }
-
-  private static boolean button(View v, String s) {
-    return s.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription());
-  }
-
-  private static boolean waitFor(Instrumentation inst, Ui page, Predicate<View> matches, int ms) {
-    AtomicBoolean ok = new AtomicBoolean();
-    long end = SystemClock.elapsedRealtime() + ms;
-    while (SystemClock.elapsedRealtime() < end) {
-      inst.runOnMainSync(() -> ok.set(find(page.root, matches) != null));
-      if (ok.get()) return true;
-      SystemClock.sleep(100);
-    }
-    return false;
-  }
-
   @Test
   public void browseVerifyThenViewWithoutCamera() throws Exception {
     Instrumentation inst = InstrumentationRegistry.getInstrumentation();

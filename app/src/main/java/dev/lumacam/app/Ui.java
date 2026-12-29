@@ -165,6 +165,15 @@ abstract class Ui extends ComponentActivity {
         new RippleDrawable(
             ColorStateList.valueOf(0x30ffffff), box(color, radius), box(0xffffffff, radius)));
     v.setOnClickListener(ignored -> action.run());
+    v.setAccessibilityDelegate(
+        new View.AccessibilityDelegate() {
+          @Override
+          public void onInitializeAccessibilityNodeInfo(
+              View host, android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(host, info);
+            info.setClassName(Button.class.getName());
+          }
+        });
     v.setDefaultFocusHighlightEnabled(true);
     v.setFocusable(true);
   }
@@ -326,8 +335,11 @@ abstract class Ui extends ComponentActivity {
     box.setBackground(box(CARD, 25));
     pad(box, 21, 20);
     LinearLayout header = stack(true);
-    flex(header, text(title, 21, TEXT, true));
-    put(header, tool("M6 6L18 18M6 18L18 6", "关闭", d::dismiss), 43, 43);
+    TextView heading = text(title, 21, TEXT, true);
+    ViewCompat.setAccessibilityHeading(heading, true);
+    flex(header, heading);
+    ViewCompat.setAccessibilityPaneTitle(box, title);
+    put(header, tool("M6 6L18 18M6 18L18 6", "关闭", d::dismiss), 48, 48);
     put(box, header, W, H);
     gap(box, 15);
     put(box, content, W, H);

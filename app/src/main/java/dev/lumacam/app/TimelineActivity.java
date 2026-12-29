@@ -88,19 +88,19 @@ public final class TimelineActivity extends Ui {
   private void render() {
     root.removeAllViews();
     boolean compact = getResources().getConfiguration().screenHeightDp < 520;
-    LinearLayout main = stack(false), top = stack(true);
+    boolean wide = split(), large = getResources().getConfiguration().fontScale > 1.28f;
+    LinearLayout main = stack(false), top = headingBar("事件时间轴", this::finish);
     pad(main, 16, compact ? 4 : 10);
-    put(top, tool(BACK, "返回", this::finish), 42, 42);
-    gap(top, 5);
-    flex(top, text("事件时间轴", 20, TEXT, true));
     if (!timeline.days.isEmpty()) {
       LinearLayout date =
           button(
               day.equals(LocalDate.now()) ? "今天  ▾" : day + "  ▾", null, SOFT, MINT, this::dates);
       pad(date, 10, 0);
-      put(top, date, H, 40);
+      if (large && widthDp() < 410) {
+        put(top, tool(HISTORY, "更换日期", this::dates), 48, 48);
+      } else put(top, date, H, fontHeight(48));
     }
-    put(main, top, W, 48);
+    put(main, top, W, fontHeight(56));
     root.addView(main);
     if (timeline.days.isEmpty()) {
       LinearLayout message = stack(false);
@@ -112,12 +112,28 @@ public final class TimelineActivity extends Ui {
       TextView note = label("在取景页开启移动或人形侦测，\n事件照片与短片会按时间显示在这里。");
       note.setGravity(Gravity.CENTER);
       put(message, note, W, H);
-      flex(main, message);
+      ScrollView scroller = scroll(message);
+      scroller.setFillViewport(true);
+      flex(main, scroller);
       return;
     }
     gap(main, compact ? 3 : 14);
+    LinearLayout body = stack(wide), control = stack(false), right = stack(false);
+    flex(main, body);
+    if (wide) {
+      put(body, scroll(control), Math.round((widthDp() - 46) * .49f), W);
+      gap(body, 18);
+      equal(body, right, W);
+    } else {
+      put(body, control, W, H);
+      flex(body, right);
+    }
+    if (large && widthDp() < 410) {
+      put(control, label(day.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))), W, H);
+      gap(control, 8);
+    }
     LinearLayout tabs = stack(true);
-    String[] filters = {"全部事件", "移动", "人形"};
+    String[] filters = {"全部", "移动", "人形"};
     for (int i = 0; i < filters.length; i++) {
       int index = i;
       if (i > 0) gap(tabs, 6);
@@ -133,10 +149,11 @@ public final class TimelineActivity extends Ui {
                 render();
               });
       pad(chip, 0, 0);
+      chip.setSelected(kind == i);
       tabs.addView(chip, new LinearLayout.LayoutParams(0, -1, 1));
     }
-    put(main, tabs, W, compact ? 35 : 42);
-    gap(main, compact ? 5 : 14);
+    put(control, tabs, W, fontHeight(48));
+    gap(control, compact ? 9 : 14);
     int[] counts = new int[24];
     int max = 1;
     for (Timeline.Entry e : timeline.at(day, -1, kind))
@@ -174,14 +191,15 @@ public final class TimelineActivity extends Ui {
           text(String.format(Locale.ROOT, "%02d", i), 12, counts[i] == 0 ? DIM : TEXT, false),
           H,
           H);
-      put(bins, cell, 42, compact ? 57 : 80);
+      cell.setSelected(selected);
+      put(bins, cell, 48, fontHeight(compact ? 66 : 86));
       gap(bins, 4);
     }
     scroll.addView(bins);
-    put(main, scroll, W, H);
+    put(control, scroll, W, H);
     int offset = focus;
     scroll.post(
-        () -> scroll.scrollTo(Math.max(0, dp(offset * 46 + 21) - scroll.getWidth() / 2), 0));
+        () -> scroll.scrollTo(Math.max(0, dp(offset * 52 + 24) - scroll.getWidth() / 2), 0));
     LinearLayout summary = stack(true);
     String period =
         hour == -1 ? "全天" : String.format(Locale.CHINA, "%02d:00 – %02d:59", hour, hour);
@@ -196,13 +214,14 @@ public final class TimelineActivity extends Ui {
             hour = -1;
             render();
           });
-      put(summary, clear, H, 40);
+      put(summary, clear, H, 48);
     } else put(summary, text("点按时段筛选", 12, DIM, false), H, H);
-    put(main, summary, W, compact ? 34 : 48);
+    summary.setMinimumHeight(dp(48));
+    put(control, summary, W, H);
     if (files.isEmpty()) {
       TextView empty = label("该日期没有符合条件的事件");
       empty.setGravity(Gravity.CENTER);
-      flex(main, empty);
+      flex(right, empty);
       return;
     }
     ListView list = new ListView(this);
@@ -240,11 +259,11 @@ public final class TimelineActivity extends Ui {
                 W,
                 H);
             flex(row, details);
-            if (e.picture != null) put(row, tool(SNAP, "查看事件照片", () -> open(e.picture)), 44, 44);
-            if (e.clip != null) put(row, tool(VIDEO, "播放事件短片", () -> open(e.clip)), 44, 44);
+            if (e.picture != null) put(row, tool(SNAP, "查看事件照片", () -> open(e.picture)), 48, 48);
+            if (e.clip != null) put(row, tool(VIDEO, "播放事件短片", () -> open(e.clip)), 48, 48);
             return row;
           }
         });
-    flex(main, list);
+    flex(right, list);
   }
 }

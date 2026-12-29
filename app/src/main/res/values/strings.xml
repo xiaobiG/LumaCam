@@ -8,4 +8,6 @@
     <string name="wall_choice">%1$s   ·   %2$s</string>
     <string name="wall_selected">已选 %1$d 路</string>
     <string name="wall_status">%1$d / %2$d 在线  ·  %3$s</string>
+    <string name="archive_count">%1$s  ·  %2$d 条可回看记录</string>
+    <string name="archive_meta">%1$s  ·  %2$s</string>
 </resources>

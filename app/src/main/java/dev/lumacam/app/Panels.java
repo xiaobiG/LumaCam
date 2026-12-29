@@ -70,6 +70,7 @@ final class Panels {
                       () -> {
                         beacon.close();
                         a.beacon = null;
+                        a.update();
                         run();
                       }),
                   W,
@@ -103,11 +104,11 @@ final class Panels {
           }
         };
     update.run();
-    TextView help = a.label("另一台手机也可在「设备」页扫码，或用浏览器打开下方网址。");
+    TextView help = a.label("在「设备」页扫码，或用浏览器打开下方网址。");
     a.put(content, help, W, H);
     a.gap(content, 12);
     try {
-      int size = a.dp(158);
+      int size = a.dp(148);
       var matrix =
           new QRCodeWriter()
               .encode(PinnedViewer.qrPayload(server), BarcodeFormat.QR_CODE, size, size);
@@ -119,7 +120,7 @@ final class Panels {
       qr.setBackground(a.box(Color.WHITE, 14));
       qr.setClipToOutline(true);
       qr.setContentDescription("局域网网址二维码");
-      a.put(content, qr, 158, 158);
+      a.put(content, qr, 148, 148);
     } catch (Exception ignored) {
       /* The address below is always available. */
     }
@@ -135,7 +136,7 @@ final class Panels {
     TextView code = a.text("", 26, TEXT, true);
     code.setGravity(Gravity.CENTER);
     code.setTypeface(Typeface.MONOSPACE);
-    code.setLetterSpacing(.13f);
+    code.setLetterSpacing(a.getResources().getConfiguration().fontScale > 1.3f ? .03f : .13f);
     TextView ttl = a.label("");
     ttl.setGravity(Gravity.CENTER);
     a.put(codeBox, code, W, H);
@@ -144,7 +145,7 @@ final class Panels {
     a.tap(codeBox, INK, 17, server.pairing::rotate);
     a.put(content, codeBox, W, H);
     a.gap(content, 12);
-    TextView helpCert = a.label("镜泊扫码会核对证书。使用浏览器请先核对自签名证书的 SHA-256 指纹，无法核对时请勿输入配对码。");
+    TextView helpCert = a.label("扫码自动核对证书。浏览器请先核对 SHA-256 指纹，无法核对时请勿输入配对码。");
     a.put(content, helpCert, W, H);
     TextView fp =
         a.text(
@@ -228,6 +229,13 @@ final class Panels {
     Switch toggle = new Switch(a);
     toggle.setContentDescription(title);
     toggle.setChecked(selected);
+    toggle.setThumbTintList(
+        new android.content.res.ColorStateList(
+            new int[][] {{android.R.attr.state_checked}, {}}, new int[] {MINT, DIM}));
+    toggle.setTrackTintList(
+        new android.content.res.ColorStateList(
+            new int[][] {{android.R.attr.state_checked}, {}}, new int[] {0xff347c6b, LINE}));
+    toggle.setMinHeight(a.dp(48));
     a.put(row, toggle, H, H);
     toggle.setOnCheckedChangeListener(
         (btn, on) -> {
@@ -246,11 +254,19 @@ final class Panels {
     a.put(parent, row, W, H);
   }
 
+  private static void category(MainActivity a, LinearLayout content, String title) {
+    TextView t = a.caption(title, MINT);
+    androidx.core.view.ViewCompat.setAccessibilityHeading(t, true);
+    a.put(content, t, W, H);
+    a.gap(content, 8);
+  }
+
   static void settings(MainActivity a) {
     LinearLayout content = a.stack(false);
     Dialog d = a.sheet("拍摄设置", content);
     SharedPreferences p = a.prefs;
     boolean sealed = Vault.enabled(a);
+    category(a, content, "本机存储");
     a.put(
         content,
         a.button(
@@ -294,8 +310,15 @@ final class Panels {
                   .show();
             }),
         W,
-        46);
-    a.gap(content, 8);
+        a.fontHeight(48));
+    a.gap(content, 9);
+    a.put(
+        content,
+        a.label(sealed ? "新照片和录像将使用本机密钥加密。请在卸载前导出需要保留的记录。" : "照片和录像仅存于本机应用目录。可在回看页管理空间和清理规则。"),
+        W,
+        H);
+    a.gap(content, 18);
+    category(a, content, "拍摄与声音");
     option(
         a,
         content,
@@ -358,6 +381,8 @@ final class Panels {
           W,
           48);
     }
+    a.gap(content, 18);
+    category(a, content, "画质与带宽");
     if (!a.cam.recording()
         && a.server == null
         && a.rtsp == null
@@ -377,8 +402,7 @@ final class Panels {
     option(
         a, content, "节省流量", "降低 JPEG 质量，限制在每秒约 4 帧", "eco", p.getBoolean("eco", false), () -> {});
     a.gap(content, 16);
-    a.put(content, a.text("侦测设置", 13, MINT, true), W, H);
-    a.gap(content, 6);
+    category(a, content, "侦测设置");
     option(
         a,
         content,
@@ -399,7 +423,7 @@ final class Panels {
     a.put(content, a.text("触发灵敏度", 15, TEXT, true), W, H);
     a.gap(content, 12);
     LinearLayout choose = a.stack(true);
-    a.put(content, choose, W, 45);
+    a.put(content, choose, W, a.fontHeight(48));
     String[] types = {"低", "标准", "高"};
     Runnable refresh =
         new Runnable() {
@@ -420,6 +444,8 @@ final class Panels {
                         p.edit().putInt("sensitivity", index).apply();
                         run();
                       });
+              btn.setSelected(selected);
+              a.pad(btn, 1, 0);
               choose.addView(btn, new LinearLayout.LayoutParams(0, -1, 1));
             }
           }

@@ -35,21 +35,28 @@ public final class LinkActivity extends Ui {
         .addFlags(
             WindowManager.LayoutParams.FLAG_SECURE
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    LinearLayout layout = stack(false), header = stack(true);
-    pad(layout, 16, 10);
-    put(header, tool(BACK, "返回", this::finish), 44, 44);
-    gap(header, 8);
-    flex(header, text("连接镜泊", 21, TEXT, true));
-    put(layout, header, W, H);
-    gap(layout, 14);
+    LinearLayout layout = stack(false), header = headingBar("连接镜泊", this::finish);
+    pad(layout, edge(), heightDp() < 480 ? 5 : 10);
+    put(layout, header, W, fontHeight(52));
+    gap(layout, heightDp() < 480 ? 6 : 14);
     area = new FrameLayout(this);
     area.setBackground(box(CARD, 21));
     area.setClipToOutline(true);
     flex(layout, area);
     status = label("在同一 Wi-Fi 下，扫描另一台手机「局域网分享」中的二维码。");
-    pad(status, 10, 16);
+    pad(status, 10, heightDp() < 480 ? 8 : 16);
     put(layout, status, W, H);
     root.addView(layout);
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
+        layout,
+        (view, insets) -> {
+          boolean editing =
+              insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+                  && heightDp() < 520;
+          header.setVisibility(editing ? View.GONE : View.VISIBLE);
+          status.setVisibility(editing ? View.GONE : View.VISIBLE);
+          return insets;
+        });
     String candidate = getIntent().getStringExtra("nearby");
     if (candidate != null) {
       scanning = false;
@@ -181,6 +188,7 @@ public final class LinkActivity extends Ui {
     pin.setFilters(new InputFilter[] {new InputFilter.LengthFilter(8)});
     pin.setBackground(box(INK, 13));
     pin.setSaveEnabled(false);
+    pin.setContentDescription("8 位一次性配对码");
     pin.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     pin.setSingleLine(true);
     pin.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
@@ -194,11 +202,12 @@ public final class LinkActivity extends Ui {
         });
     pin.setGravity(Gravity.CENTER);
     pin.setTextSize(23);
-    pin.setLetterSpacing(.24f);
-    put(pinBox, pin, W, 59);
+    pin.setLetterSpacing(
+        widthDp() < 360 || getResources().getConfiguration().fontScale > 1.3f ? .06f : .21f);
+    put(pinBox, pin, W, fontHeight(59));
     gap(pinBox, 12);
     View start = button("开始观看", LOCK, MINT, DARK, this::connect);
-    put(pinBox, start, W, 52);
+    put(pinBox, start, W, fontHeight(52));
     ScrollView scroll = new ScrollView(this);
     scroll.addView(pinBox);
     layer(area, scroll, W, H, Gravity.CENTER, 0);

@@ -79,13 +79,26 @@ final class Scenery extends View {
           rng.nextFloat() * .38f * h,
           .3f + rng.nextFloat() * unit * .0017f,
           p);
-    float x = w * .61f, y = h * .225f;
+    float x = w * .61f, y = h * .188f;
     p.setShader(
         new RadialGradient(x, y, unit * .36f, 0x99fffbb6, 0x00fffab1, Shader.TileMode.CLAMP));
     c.drawCircle(x, y, unit * .36f, p);
     p.setShader(null);
     p.setColor(0xfffff8cf);
     c.drawCircle(x, y, unit * .083f, p);
+    // Swifts silhouetted against the dawn sky.
+    for (int i = 0; i < 3; i++) {
+      float bx = (.23f + i * .056f) * w, by = (i == 1 ? .16f : i == 2 ? .184f : .205f) * h;
+      float r = (i == 1 ? .023f : .017f) * unit;
+      Path bird = new Path();
+      bird.moveTo(bx - r, by - r * .24f);
+      bird.quadTo(bx - r * .3f, by - r * .27f, bx, by + r * .15f);
+      bird.quadTo(bx + r * .38f, by - r * .53f, bx + r, by - r * .44f);
+      bird.quadTo(bx + r * .40f, by - r * .33f, bx, by + r * .42f);
+      bird.quadTo(bx - r * .4f, by - r * .13f, bx - r, by - r * .24f);
+      p.setColor(0xff193c48);
+      c.drawPath(bird, p);
+    }
     float horizon = .515f * h;
     int[] colors = {0xff56918c, 0xff3b756f, 0xff225b5b, 0xff133d41};
     for (int layer = 0; layer < 4; layer++) {
@@ -121,6 +134,32 @@ final class Scenery extends View {
       p.setStrokeWidth(1 + f * 3);
       c.drawLine(a, b, a + rng.nextFloat() * unit * .07f, b, p);
     }
+    // A small hand-drawn skiff, with an amber reflection in the ripples.
+    c.save();
+    c.translate(w * .393f, h * .60f);
+    c.scale(unit / 320, unit / 320);
+    p.setColor(0xff102d34);
+    Path hull = new Path();
+    hull.moveTo(-17, -4);
+    hull.quadTo(0, -1, 16, -5);
+    hull.lineTo(12, 0);
+    hull.lineTo(-11, 0);
+    hull.close();
+    c.drawPath(hull, p);
+    p.setStrokeWidth(1.15f);
+    c.drawLine(-10, -3, -10, -14, p);
+    c.drawLine(-10, -14, -6, -14, p);
+    c.drawLine(-6, -14, -6, -10, p);
+    p.setShader(new RadialGradient(-6, -9, 14, 0xbbffb65f, 0x00ffe18e, Shader.TileMode.CLAMP));
+    c.drawCircle(-6, -9, 14, p);
+    p.setShader(null);
+    p.setColor(0xffffec98);
+    c.drawCircle(-6, -9, 1.9f, p);
+    for (int i = 0; i < 8; i++) {
+      p.setColor(Color.argb(185 - i * 20, 255, 209, 134));
+      c.drawLine(-8 - (i % 3), 3 + 2 * i, -4 + (i % 4), 3 + 2 * i, p);
+    }
+    c.restore();
     for (int layer = 0; layer < 2; layer++) {
       p.setColor(layer == 0 ? 0xff123335 : 0xff0e2429);
       Path bank = new Path();
@@ -136,8 +175,21 @@ final class Scenery extends View {
       c.drawPath(bank, p);
     }
     p.setShader(
-        new LinearGradient(0, h * .50f, 0, h, 0x000e181d, 0xff0d171c, Shader.TileMode.CLAMP));
-    c.drawRect(0, h * .50f, w, h, p);
+        new LinearGradient(0, h * .66f, 0, h, 0x000e181d, 0xee0d171c, Shader.TileMode.CLAMP));
+    c.drawRect(0, h * .66f, w, h, p);
     p.setShader(null);
+    p.setColor(0xff0b1c23);
+    for (int i = 0; i < 32; i++) {
+      float f = rng.nextFloat();
+      pine(c, w * f, h * 1.01f, h * (.035f + Math.abs(.5f - f) * rng.nextFloat() * .54f));
+    }
+    p.setColor(0x7ec9fbee);
+    p.setStrokeWidth(unit * .0035f);
+    for (int corner = 0; corner < 4; corner++) {
+      float dx = (corner & 1) == 0 ? 1 : -1, dy = corner < 2 ? 1 : -1;
+      float left = (dx > 0 ? 0 : w) + dx * unit * .075f, top = (dy > 0 ? 0 : h) + dy * unit * .075f;
+      c.drawLine(left, top, left + dx * unit * .054f, top, p);
+      c.drawLine(left, top, left, top + dy * unit * .054f, p);
+    }
   }
 }

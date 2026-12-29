@@ -47,6 +47,8 @@ public final class MainActivity extends Ui {
   private Dialog rtspPanel;
   private LinearLayout rtspAction, loopAction;
   private int page;
+  private final ArchivePanel.State archive = new ArchivePanel.State();
+
   private volatile int shareRequest;
   private boolean started, opening, activeUi;
   private FrameLayout content, finder;
@@ -64,6 +66,10 @@ public final class MainActivity extends Ui {
         public void run() {
           if (!started) return;
           if (search != null) search.checkNetwork();
+          if (beacon != null && beacon.active() && !beacon.onOriginalNetwork()) {
+            stopShare();
+            toast("网络发生变化，已停止分享和附近发现");
+          }
           if (wasRecording != RecordingService.active()) {
             wasRecording = RecordingService.active();
             if (page == 0 || page == 2) render();
@@ -98,7 +104,10 @@ public final class MainActivity extends Ui {
     prefs = getSharedPreferences("local", MODE_PRIVATE);
     cam = new CameraSession(this);
     if (saved == null) StorageJobs.check(this);
-    if (saved != null) page = saved.getInt("page");
+    if (saved != null) {
+      page = saved.getInt("page");
+      archive.restore(saved);
+    }
     getOnBackPressedDispatcher()
         .addCallback(
             this,
@@ -114,6 +123,7 @@ public final class MainActivity extends Ui {
   @Override
   protected void onSaveInstanceState(Bundle b) {
     b.putInt("page", page);
+    archive.save(b);
     super.onSaveInstanceState(b);
   }
 
@@ -190,6 +200,10 @@ public final class MainActivity extends Ui {
           }
           page = target;
           render();
+          if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            content.setAlpha(.65f);
+            content.animate().alpha(1).setDuration(165).start();
+          }
         };
     if (page == 0 && busy()) confirmStop(go);
     else go.run();
@@ -201,92 +215,108 @@ public final class MainActivity extends Ui {
     servicePage = false;
     root.removeAllViews();
     preview = null;
-    LinearLayout column = stack(false);
-    root.addView(column, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-    boolean shortScreen = getResources().getConfiguration().screenHeightDp < 550;
-    LinearLayout header = stack(true);
-    pad(header, 19, 0);
-    ImageView logo = new ImageView(this);
-    logo.setImageResource(R.drawable.brand);
-    logo.setBackground(box(0xff11201f, 10));
-    logo.setClipToOutline(true);
-    put(header, logo, 33, 33);
-    gap(header, 9);
-    put(header, text("镜泊", 21, TEXT, true), H, H);
-    gap(header, 9);
-    TextView brand = text("LumaCam", 15, DIM, false);
-    flex(header, brand);
+    boolean rail = split() || heightDp() < 470 && widthDp() > heightDp();
+    boolean shortScreen = heightDp() < 550;
+    LinearLayout shell = stack(rail), column = stack(false);
+    root.addView(shell);
+    View divider = new View(this);
+    divider.setBackgroundColor(0x1be1fbff);
+    if (rail) {
+      LinearLayout nav = navigation(true);
+      ScrollView side = scroll(nav);
+      side.setFillViewport(true);
+      put(shell, side, fontHeight(76), W);
+      shell.addView(divider, new LinearLayout.LayoutParams(Math.max(1, dp(.6f)), W));
+      equal(shell, column, W);
+    } else {
+      flex(shell, column);
+      shell.addView(divider, new LinearLayout.LayoutParams(W, Math.max(1, dp(.6f))));
+      put(shell, navigation(false), W, H);
+    }
+    boolean cameraGranted =
+        checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     if (page == 0 && !RecordingService.active()) {
-      if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+      LinearLayout header = stack(true);
+      pad(header, edge(), 0);
+      ImageView logo = new ImageView(this);
+      logo.setImageResource(R.drawable.brand);
+      logo.setBackground(box(JADE, 11));
+      logo.setClipToOutline(true);
+      put(header, logo, 34, 34);
+      gap(header, 10);
+      put(header, text("镜泊", 21, TEXT, true), H, H);
+      gap(header, 9);
+      boolean brandFits =
+          widthDp() - (rail ? 76 : 0) >= fontHeight(cameraGranted ? 345 : 280)
+              && getResources().getConfiguration().fontScale <= 1.3f;
+      flex(header, brandFits ? text("LumaCam", 15, DIM, false) : new Space(this));
+      if (cameraGranted) {
         LinearLayout tools = button("更多", null, SOFT, TEXT, () -> CaptureTools.open(this));
         tools.setContentDescription("更多 · 持续录像与推流");
-        put(header, tools, H, 41);
-        gap(header, 8);
+        put(header, tools, H, fontHeight(48));
+        gap(header, 9);
       }
-      Glyph options = tool(TUNE, "拍摄设置", () -> Panels.settings(this));
-      tap(options, CARD, 25, () -> Panels.settings(this));
-      put(header, options, 45, 45);
+      put(header, tool(TUNE, "拍摄设置", () -> Panels.settings(this)), 48, 48);
+      put(column, header, W, fontHeight(shortScreen ? 54 : 67));
     }
-    put(column, header, W, shortScreen ? 52 : 68);
     content = new FrameLayout(this);
     flex(column, content);
-    View divider = new View(this);
-    divider.setBackgroundColor(0x15ffffff);
-    put(column, divider, W, 1);
-    LinearLayout tabs = stack(true);
-    pad(tabs, 12, 0);
+    if (page == 1) Library.devices(this, content);
+    else if (page == 2) new ArchivePanel(this, content, archive).show();
+    else if (RecordingService.active()) backgroundPage();
+    else if (!cameraGranted) welcome(null);
+    else capturePage(shortScreen);
+    update();
+  }
+
+  private LinearLayout navigation(boolean rail) {
+    LinearLayout tabs = stack(!rail);
+    tabs.setGravity(Gravity.CENTER);
+    pad(tabs, rail ? 6 : 12, rail ? 10 : 5);
     String[] names = {"取景", "设备", "回看"}, icons = {LENS, MONITOR, ARCHIVE};
-    for (int n = 0; n < 3; n++) {
-      int i = n;
+    for (int i = 0; i < names.length; i++) {
+      final int index = i;
       boolean selected = page == i;
-      LinearLayout tab = stack(shortScreen);
+      LinearLayout tab = stack(false);
       tab.setGravity(Gravity.CENTER);
       tab.setContentDescription(names[i]);
       tab.setSelected(selected);
-      put(tab, icon(icons[n], selected ? MINT : DIM), 24, 24);
-      gap(tab, shortScreen ? 8 : 4);
-      put(tab, text(names[n], 12, selected ? MINT : DIM, selected), H, H);
-      tap(tab, 0, 16, () -> navigate(i));
-      tabs.addView(tab, new LinearLayout.LayoutParams(0, -1, 1));
+      pad(tab, 0, rail ? 12 : 3);
+      FrameLayout marker = new FrameLayout(this);
+      if (selected) marker.setBackground(box(JADE, 20));
+      layer(marker, icon(icons[i], selected ? MINT : DIM), 24, 24, Gravity.CENTER, 0);
+      put(tab, marker, 58, 32);
+      gap(tab, 4);
+      put(tab, text(names[i], 12, selected ? MINT : DIM, selected), H, H);
+      tap(tab, 0, 18, () -> navigate(index));
+      if (rail) put(tabs, tab, W, H);
+      else equal(tabs, tab, H);
     }
-    put(column, tabs, W, shortScreen ? 50 : 72);
-    if (page == 1) Library.devices(this, content);
-    else if (page == 2) Library.archive(this, content);
-    else if (RecordingService.active()) backgroundPage();
-    else if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
-      welcome(null);
-    else capturePage(shortScreen);
-    update();
+    return tabs;
   }
 
   private void welcome(String issue) {
     activeUi = false;
     content.removeAllViews();
-    LinearLayout wrap = stack(false);
-    pad(wrap, 19, 12);
-    boolean small = getResources().getConfiguration().screenHeightDp < 550;
+    boolean wide = split(), compact = heightDp() < 560;
+    LinearLayout wrap = stack(wide), intro = stack(false);
+    pad(wrap, edge(), compact ? 8 : 12);
     FrameLayout art = new FrameLayout(this);
-    art.setBackground(box(CARD, 28));
+    art.setBackground(box(CARD, 26));
     art.setClipToOutline(true);
     layer(art, new Scenery(this), W, W, Gravity.CENTER, 0);
-    LinearLayout intro = stack(false);
-    pad(intro, 23, small ? 12 : 28);
-    TextView tag = text("L O C A L   C A M E R A", 11, MINT, true);
-    put(intro, tag, H, H);
-    gap(intro, 10);
-    put(intro, text(issue == null ? "把手机变成摄像头" : "相机暂不可用", small ? 22 : 27, TEXT, true), W, H);
-    if (!small) {
-      gap(intro, 10);
-      TextView desc = label(issue == null ? "在同一 Wi-Fi 下，用浏览器看实时画面。\n所有记录只保存在这台手机。" : issue);
-      desc.setTextColor(0xffb1c5c3);
-      desc.setTextSize(14);
-      put(intro, desc, W, H);
-    }
-    layer(art, intro, W, H, Gravity.BOTTOM, 0);
-    flex(wrap, art);
-    gap(wrap, small ? 8 : 20);
+    art.setMinimumHeight(
+        dp(compact || getResources().getConfiguration().fontScale > 1.3f ? 125 : 178));
+    intro.setGravity(Gravity.CENTER_VERTICAL);
+    TextView headline = heading(issue == null ? "把手机变成摄像头" : "相机暂不可用");
+    put(intro, headline, W, H);
+    gap(intro, 9);
+    TextView desc = label(issue == null ? "照片和录像留在本机。手动开启分享后，可用同一网络的手机或浏览器观看。" : issue);
+    desc.setTextSize(15);
+    put(intro, desc, W, H);
+    gap(intro, compact ? 15 : 23);
     put(
-        wrap,
+        intro,
         button(
             issue == null ? "启用相机" : "重新连接",
             SNAP,
@@ -300,17 +330,28 @@ public final class MainActivity extends Ui {
               } else requestCamera(this::render);
             }),
         W,
-        54);
-    if (!small) {
-      gap(wrap, 15);
-      LinearLayout note = stack(true);
-      note.setGravity(Gravity.CENTER);
-      put(note, icon(LOCK, DIM), 15, 15);
-      gap(note, 6);
-      put(note, text("仅本机预览，分享需手动开启", 12, DIM, false), H, H);
-      put(wrap, note, W, 22);
+        fontHeight(54));
+    gap(intro, 10);
+    put(intro, button("查找附近设备", SIGNAL, SOFT, TEXT, () -> navigate(1)), W, fontHeight(52));
+    gap(intro, compact ? 4 : 10);
+    if (wide) {
+      equal(wrap, art, W);
+      gap(wrap, 26);
+      ScrollView scroll = scroll(intro);
+      scroll.setFillViewport(true);
+      equal(wrap, scroll, W);
+      content.addView(wrap);
+    } else {
+      // Allow the illustration to fill the remaining area, while keeping controls reachable in
+      // split screen.
+      put(wrap, art, W, H);
+      ((LinearLayout.LayoutParams) art.getLayoutParams()).weight = 1;
+      gap(wrap, compact ? 15 : 23);
+      put(wrap, intro, W, H);
+      ScrollView scroll = scroll(wrap);
+      scroll.setFillViewport(true);
+      content.addView(scroll);
     }
-    content.addView(wrap);
   }
 
   void requestCamera(Runnable after) {
@@ -377,9 +418,10 @@ public final class MainActivity extends Ui {
   }
 
   private void capturePage(boolean small) {
-    boolean wide =
-        getResources().getConfiguration().screenWidthDp
-            > getResources().getConfiguration().screenHeightDp;
+    boolean wide = split() || widthDp() > heightDp();
+    boolean narrow =
+        (wide ? (widthDp() - 110) / 2 : widthDp() - 32) < 315
+            || getResources().getConfiguration().fontScale > 1.19f;
     LinearLayout body = stack(wide);
     pad(body, wide ? 12 : 16, small ? 4 : 8);
     finder = new FrameLayout(this);
@@ -399,8 +441,9 @@ public final class MainActivity extends Ui {
     state = text("", 12, MINT, true);
     pad(state, 11, 7);
     state.setBackground(box(0xb310191b, 20));
-    put(top, state, H, H);
-    flex(top, new Space(this));
+    LinearLayout statusBar = stack(true);
+    put(statusBar, state, H, H);
+    flex(top, statusBar);
     grid =
         tool(
             GRID,
@@ -411,21 +454,23 @@ public final class MainActivity extends Ui {
               update();
             });
     light = tool(LIGHT, "补光灯", cam::toggleLight);
-    put(top, grid, 43, 43);
+    put(top, grid, 48, 48);
     gap(top, 8);
-    put(top, light, 43, 43);
-    layer(finder, top, W, H, Gravity.TOP, 13);
+    put(top, light, 48, 48);
+    layer(finder, top, W, H, Gravity.TOP, small ? 7 : 12);
     LinearLayout bottom = stack(false);
     bottom.setBackground(
         new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] {0, 0xb5090f12}));
-    pad(bottom, 19, 16);
-    clock = text("", 21, TEXT, true);
+            new int[] {0x20090f12, 0x99090f12, 0xe5090f12}));
+    bottom.setPadding(dp(16), dp(small ? 18 : 29), dp(16), dp(small ? 9 : 16));
+    clock = text("", small ? 16 : 21, TEXT, true);
     clock.setTypeface(Typeface.MONOSPACE);
-    put(bottom, clock, W, H);
+    if (!small || heightDp() >= 380) put(bottom, clock, W, H);
     gap(bottom, 4);
     details = text("", 12, 0xffdae5e4, false);
+    if (Build.VERSION.SDK_INT >= 29)
+      details.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
     put(bottom, details, W, H);
     layer(finder, bottom, W, H, Gravity.BOTTOM, 0);
     if (wide) body.addView(finder, new LinearLayout.LayoutParams(0, -1, 1));
@@ -433,7 +478,7 @@ public final class MainActivity extends Ui {
     LinearLayout tray = stack(false);
     tray.setGravity(Gravity.CENTER);
     LinearLayout actions = stack(true);
-    actions.setGravity(Gravity.CENTER);
+    actions.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
     String[] symbols = {MOTION, SNAP, "", FLIP}, names = {"侦测", "抓拍", "录像", "翻转"};
     for (int n = 0; n < 4; n++) {
       int num = n;
@@ -441,17 +486,22 @@ public final class MainActivity extends Ui {
       item.setGravity(Gravity.CENTER);
       item.setContentDescription(names[n]);
       FrameLayout circle = new FrameLayout(this);
-      circle.setBackground(box(n == 2 ? 0xff332426 : CARD, 30));
+      if (n == 2 || n == 1) {
+        android.graphics.drawable.GradientDrawable rim = box(n == 2 ? 0xff351f24 : JADE, 36);
+        rim.setStroke(dp(2), n == 2 ? RED : MINT);
+        circle.setBackground(rim);
+      } else circle.setBackground(box(CARD, 32));
       if (n == 2) {
         indicator = new View(this);
         indicator.setBackground(box(RED, 25));
         layer(circle, indicator, 28, 28, Gravity.CENTER, 0);
       } else {
-        Glyph g = icon(symbols[n], TEXT);
+        Glyph g = icon(symbols[n], n == 1 ? MINT : TEXT);
         if (n == 0) motionIcon = g;
         layer(circle, g, 24, 24, Gravity.CENTER, 0);
       }
-      put(item, circle, small ? 46 : 52, small ? 46 : 52);
+      int side = n == 1 || n == 2 ? (small || narrow ? 50 : 60) : (small || narrow ? 42 : 48);
+      put(item, circle, side, side);
       gap(item, 6);
       TextView label = text(names[n], 12, num == 2 ? RED : TEXT, false);
       put(item, label, H, H);
@@ -475,18 +525,27 @@ public final class MainActivity extends Ui {
           });
       flex(actions, item);
     }
-    put(tray, actions, W, small ? 80 : 99);
+    pad(actions, 0, small ? 6 : 12);
+    put(tray, actions, W, H);
     LinearLayout services = stack(true);
     loopAction = button("循环录像", StreamControls.REPEAT, CARD, TEXT, () -> StreamControls.loop(this));
     rtspAction = button("RTSP 服务", StreamControls.CAST, CARD, TEXT, this::rtspMenu);
-    services.addView(loopAction, new LinearLayout.LayoutParams(0, -1, 1));
-    gap(services, 9);
-    services.addView(rtspAction, new LinearLayout.LayoutParams(0, -1, 1));
-    put(tray, services, W, small ? 42 : 48);
+    for (LinearLayout action : new LinearLayout[] {loopAction, rtspAction}) {
+      pad(action, 3, 6);
+      action.setMinimumHeight(dp(48));
+      if (narrow) {
+        action.getChildAt(0).setVisibility(View.GONE);
+        action.getChildAt(1).setVisibility(View.GONE);
+      }
+      if (action == rtspAction) gap(services, 9);
+      equal(services, action, H);
+    }
+    put(tray, services, W, H);
     gap(tray, small ? 6 : 10);
     LinearLayout shareRow = stack(true);
     shareRow.setGravity(Gravity.CENTER);
-    pad(shareRow, 16, 0);
+    pad(shareRow, 16, 10);
+    shareRow.setMinimumHeight(dp(54));
     shareButton = shareRow;
     tap(shareRow, MINT, 18, this::share);
     put(shareRow, icon(SIGNAL, DARK), 23, 23);
@@ -494,11 +553,13 @@ public final class MainActivity extends Ui {
     shareLabel = text("", 16, DARK, true);
     flex(shareRow, shareLabel);
     put(shareRow, icon(RIGHT, DARK), 21, 21);
-    put(tray, shareRow, W, 54);
+    put(tray, shareRow, W, H);
     gap(tray, small ? 0 : 10);
     if (wide) {
       gap(body, 15);
-      put(body, tray, Math.min(350, getResources().getConfiguration().screenWidthDp / 2 - 12), W);
+      ScrollView controls = scroll(tray);
+      controls.setFillViewport(true);
+      put(body, controls, Math.min(354, Math.max(208, (widthDp() - 104) / 2)), W);
     } else put(body, tray, W, H);
     content.addView(body);
     activeUi = true;
@@ -565,7 +626,10 @@ public final class MainActivity extends Ui {
                 : ""));
     light.color(cam.torch() ? MINT : cam.flash() ? TEXT : 0x88ffffff);
     grid.color(prefs.getBoolean("grid", false) ? MINT : TEXT);
+    grid.setSelected(prefs.getBoolean("grid", false));
+    light.setSelected(cam.torch());
     motionIcon.color(cam.detecting() ? MINT : TEXT);
+    ((View) motionIcon.getParent().getParent()).setSelected(cam.detecting());
     motionLabel.setText(
         prefs.getBoolean("people", false)
             ? cam.detecting() ? "识别中" : "人形"
@@ -588,6 +652,11 @@ public final class MainActivity extends Ui {
     if (s != null && s.rtc.listening()) title = "实时收音中 · 管理分享";
     else if (call != null) title = call.busy() ? "对讲中  ·  管理分享" : "管理分享  ·  允许对讲";
     else if (s == null && allowVoice && !opening) title = "开启局域网分享及对讲";
+    if (s != null && beacon != null && beacon.visible) {
+      if (call == null) title = "附近可见  ·  管理分享";
+      else if (!s.rtc.listening() && !call.busy()) title = "附近可见  ·  允许对讲";
+      else title = s.rtc.listening() ? "附近可见  ·  实时收音中" : "附近可见  ·  对讲中";
+    }
     shareLabel.setText(title);
     shareButton.setContentDescription(title);
     shareButton.setAlpha(cam.ready ? 1f : .6f);
@@ -631,9 +700,12 @@ public final class MainActivity extends Ui {
       toast("请等待相机就绪，并先结束已有的录像、侦测、分享或推流");
       return;
     }
+    Retention.Rule retention = StorageJobs.rule(this);
     new AlertDialog.Builder(this)
         .setTitle("开启持续录像？")
-        .setMessage("回到桌面或锁屏后摄像头仍将工作。请确保拍摄对象知情同意。通知栏和取景页都可以停止，系统也可能中断录制。")
+        .setMessage(
+            "回到桌面或锁屏后摄像头仍将工作。请确保拍摄对象知情同意。通知栏和取景页都可以停止，系统也可能中断录制。"
+                + (retention.enabled() && retention.continuous ? "\n\n持续录像已纳入自动清理，请保护重要片段。" : ""))
         .setNegativeButton("取消", null)
         .setPositiveButton(
             "确认并开始",
@@ -669,11 +741,15 @@ public final class MainActivity extends Ui {
     LinearLayout box = stack(false);
     box.setGravity(Gravity.CENTER);
     pad(box, 24, 12);
-    put(box, icon(VIDEO, RED), 48, 48);
+    FrameLayout camera = new FrameLayout(this);
+    camera.setBackground(box(0xff382127, 42));
+    layer(camera, icon(VIDEO, RED), 35, 35, Gravity.CENTER, 0);
+    put(box, camera, 76, 76);
     gap(box, 14);
     put(box, text("持续录像", 25, TEXT, true), H, H);
     gap(box, 10);
-    backgroundStatus = text("", 17, MINT, true);
+    backgroundStatus = text("", 19, MINT, true);
+    backgroundStatus.setTypeface(Typeface.MONOSPACE);
     put(box, backgroundStatus, H, H);
     gap(box, 16);
     TextView note =
@@ -681,7 +757,8 @@ public final class MainActivity extends Ui {
     note.setGravity(Gravity.CENTER);
     put(box, note, W, H);
     gap(box, 22);
-    put(box, button("停止并保存", null, 0xff412327, RED, () -> RecordingService.stop(this)), W, 54);
+    View stop = button("停止并保存", null, 0xff412327, RED, () -> RecordingService.stop(this));
+    put(box, stop, Math.min(widthDp() - (split() ? 160 : 48), 360), fontHeight(54));
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
     scroll.addView(box);
@@ -780,7 +857,7 @@ public final class MainActivity extends Ui {
 
   void recordingFinished() {
     update();
-    if (started && page == 2) Library.archive(this, content);
+    if (started && page == 2) new ArchivePanel(this, content, archive).show();
   }
 
   void captureFeedback(boolean event) {
