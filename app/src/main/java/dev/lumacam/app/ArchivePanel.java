@@ -121,16 +121,14 @@ final class ArchivePanel {
                   && !f.file.equals(recording)
                   && !f.file.equals(RecordingService.writing)) records.add(f);
             }
-            a.runOnUiThread(
+            deliver(
                 () -> {
-                  if (!current()) return;
                   overview(snapshot);
                   select(state.filter);
                 });
           } catch (IOException | RuntimeException failure) {
-            a.runOnUiThread(
+            deliver(
                 () -> {
-                  if (!current()) return;
                   overview.removeAllViews();
                   a.put(
                       overview,
@@ -144,6 +142,21 @@ final class ArchivePanel {
                       52);
                 });
           }
+        });
+  }
+
+  private void deliver(Runnable result) {
+    // Rotation and cold restoration can finish a fast scan before the first window traversal.
+    // Queue it on the host from the UI thread, then reject stale page instances at delivery.
+    a.ui.post(
+        () -> {
+          if (a.isDestroyed() || page.getParent() != host) return;
+          if (host.isAttachedToWindow()) result.run();
+          else
+            host.post(
+                () -> {
+                  if (current()) result.run();
+                });
         });
   }
 

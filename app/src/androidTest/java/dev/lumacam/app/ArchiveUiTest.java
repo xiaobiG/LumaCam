@@ -7,11 +7,53 @@ import android.app.Instrumentation;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.view.View;
+import android.widget.FrameLayout;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.junit.*;
 
 public class ArchiveUiTest {
+  @Test
+  public void fastScanBeforeWindowAttachmentStillShowsArchive() throws Exception {
+    Instrumentation inst = InstrumentationRegistry.getInstrumentation();
+    Context c = inst.getTargetContext();
+    Assume.assumeFalse(StorageJobs.rule(c).enabled());
+    Assume.assumeTrue(
+        c.checkSelfPermission(android.Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED);
+    MainActivity main =
+        (MainActivity)
+            inst.startActivitySync(
+                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    try {
+      AtomicReference<FrameLayout> detached = new AtomicReference<>();
+      CountDownLatch scanned = new CountDownLatch(1);
+      inst.runOnMainSync(
+          () -> {
+            FrameLayout host = new FrameLayout(main);
+            detached.set(host);
+            new ArchivePanel(main, host, new ArchivePanel.State()).show();
+            // Enqueue behind the scan, but keep the content unattached until its result has
+            // arrived.
+            StorageJobs.submit(scanned::countDown);
+          });
+      assertThat(scanned.await(5, TimeUnit.SECONDS)).isTrue();
+      inst.waitForIdleSync();
+      inst.runOnMainSync(() -> main.root.addView(detached.get()));
+      assertThat(
+              waitFor(
+                  inst,
+                  main,
+                  v -> v == detached.get() && find(v, chip -> button(chip, "全部")) != null,
+                  3000))
+          .isTrue();
+    } finally {
+      inst.runOnMainSync(main::finish);
+    }
+  }
+
   @Test
   public void filterSurvivesStorageVisitWithoutCameraPermissionOrRuleChanges() {
     Instrumentation inst = InstrumentationRegistry.getInstrumentation();
